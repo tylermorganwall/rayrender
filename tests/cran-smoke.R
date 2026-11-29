@@ -4,32 +4,37 @@ library(rayrender)
 local({
   previous = options(cores = 2L)
   on.exit(options(previous), add = TRUE)
-  file = tempfile(fileext = '.vdb')
-  on.exit(unlink(file), add = TRUE)
-  fog = openvdbr::vdb_fog(openvdbr::vdb_sphere(
-    radius = 0.5,
-    voxel_size = 0.15,
-    name = 'density'
-  ))
-  openvdbr::vdb_write(fog, file)
-
-  # Exercise both compiled shader headers and the runtime OpenVDB interface.
   surfaces = sphere(
     material = openpbr(
       base_color = texture_checker('coral', 'steelblue'),
       specular_roughness = 0.3
     )
   )
-  volume = set_medium(
-    cube(width = 2),
-    vdb_medium(
-      file,
-      sigma_a = 0.2,
-      sigma_s = 0.5,
-      emission = 2
+  scenes = list(surfaces)
+  if (
+    requireNamespace("openvdbr", quietly = TRUE) &&
+      utils::packageVersion("openvdbr") >= "13.1.0-5"
+  ) {
+    file = tempfile(fileext = '.vdb')
+    on.exit(unlink(file), add = TRUE)
+    fog = openvdbr::vdb_fog(openvdbr::vdb_sphere(
+      radius = 0.5,
+      voxel_size = 0.15,
+      name = 'density'
+    ))
+    openvdbr::vdb_write(fog, file)
+    volume = set_medium(
+      cube(width = 2),
+      vdb_medium(
+        file,
+        sigma_a = 0.2,
+        sigma_s = 0.5,
+        emission = 2
+      )
     )
-  )
-  for (scene in list(surfaces, volume)) {
+    scenes = c(scenes, list(volume))
+  }
+  for (scene in scenes) {
     scene = add_infinite_light(
       scene,
       disk_light(

@@ -134,7 +134,30 @@ test_that("emitting slab and equivalent grid agree with radiative transfer", {
   expect_equal(apply(dense[,, 1:3], 3, mean), expected, tolerance = 0.025)
 })
 
-test_that("invalid NanoVDB files and majorant overflow fail before rendering", {
+test_that("dense grid majorant overflow fails before rendering", {
+  huge = grid_medium(array(1e30, c(2, 2, 2)), sigma_s = 1e30)
+  expect_error(
+    medium_test_render(set_medium(cube(), huge), samples = 1),
+    "float range"
+  )
+})
+
+test_that("sparse rendering explains how to install the optional reader", {
+  if (rayrender:::openvdbr_available()) {
+    skip("openvdbr is available")
+  }
+  for (file in c("transformed.vdb", "tiles.nvdb")) {
+    medium = vdb_medium(test_path("fixtures", "volumes", file))
+    expect_error(
+      medium_test_render(set_medium(cube(), medium), samples = 1),
+      'install.packages("openvdbr")',
+      fixed = TRUE
+    )
+  }
+})
+
+test_that("invalid NanoVDB files fail before rendering", {
+  skip_if_not_installed("openvdbr", "13.1.0-5")
   malformed = tempfile(fileext = ".nvdb")
   on.exit(unlink(malformed))
   writeBin(as.raw(c(0, 1, 2)), malformed)
@@ -145,14 +168,10 @@ test_that("invalid NanoVDB files and majorant overflow fail before rendering", {
     ),
     "NanoVDB"
   )
-  huge = grid_medium(array(1e30, c(2, 2, 2)), sigma_s = 1e30)
-  expect_error(
-    medium_test_render(set_medium(cube(), huge), samples = 1),
-    "float range"
-  )
 })
 
 test_that("sparse NanoVDB tiles load without expanding their distant bounding box", {
+  skip_if_not_installed("openvdbr", "13.1.0-5")
   fixture = test_path("fixtures", "volumes", "tiles.nvdb")
   medium = nanovdb_medium(fixture, sigma_a = 0.2, sigma_s = 0)
   transform = diag(4)
@@ -177,6 +196,7 @@ test_that("sparse NanoVDB tiles load without expanding their distant bounding bo
 })
 
 test_that("raw NanoVDB buffers render like their file container", {
+  skip_if_not_installed("openvdbr", "13.1.0-5")
   original = readBin(
     test_path("fixtures", "volumes", "tiles.nvdb"),
     "raw",
@@ -255,6 +275,7 @@ test_that("alpha is independent of exposure and denoising", {
 })
 
 test_that("compressed and truncated NanoVDB files report actionable errors", {
+  skip_if_not_installed("openvdbr", "13.1.0-5")
   original = readBin(
     test_path("fixtures", "volumes", "tiles.nvdb"),
     "raw",
@@ -326,6 +347,7 @@ test_that("grid emission multipliers retain scalar fields without RGB expansion"
 })
 
 test_that('OpenVDB and compressed NanoVDB preserve transforms and emitted light', {
+  skip_if_not_installed("openvdbr", "13.1.0-5")
   images = lapply(
     c('transformed.vdb', 'transformed-zip.nvdb', 'transformed-blosc.nvdb'),
     function(file) {
@@ -356,6 +378,7 @@ test_that('OpenVDB and compressed NanoVDB preserve transforms and emitted light'
 })
 
 test_that('OpenVDB rendering validates field type, class and density', {
+  skip_if_not_installed("openvdbr", "13.1.0-5")
   file = tempfile(fileext = '.vdb')
   on.exit(unlink(file))
   openvdbr::vdb_write(openvdbr::vdb_sphere(name = 'density'), file)
@@ -383,6 +406,7 @@ test_that('OpenVDB rendering validates field type, class and density', {
 })
 
 test_that('truncated compressed payloads fail safely', {
+  skip_if_not_installed("openvdbr", "13.1.0-5")
   for (codec in c('zip', 'blosc')) {
     original = readBin(
       test_path('fixtures', 'volumes', paste0('transformed-', codec, '.nvdb')),

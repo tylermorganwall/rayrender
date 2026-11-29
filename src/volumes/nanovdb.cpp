@@ -5,12 +5,38 @@
 #include <algorithm>
 #include <nanovdb/NanoVDB.h>
 #include <nanovdb/math/SampleFromVoxels.h>
-#include <openvdbr/openvdbr_volume_api.h>
+#include <cstdint>
 #include <R_ext/Rdynload.h>
 #include <stdexcept>
 
+// Binary interface of openvdbr_get_volume_api_v1 (openvdbr's inst/runtime-api.md).
+// The provider owns the opaque buffers and supplies the three operations below.
+extern "C" {
+struct openvdbr_volume_buffer;
+struct openvdbr_error {
+  char message[512];
+};
+struct openvdbr_volume_api_v1 {
+  uint32_t abi_version;
+  uint32_t struct_size;
+  uint32_t nanovdb_major;
+  int32_t (*read_float_grid)(const char *path, const char *name, int32_t optional,
+                             openvdbr_volume_buffer **buffer, openvdbr_error *error);
+  void (*destroy)(openvdbr_volume_buffer *buffer);
+  int32_t (*data)(const openvdbr_volume_buffer *buffer, const void **bytes,
+                  uint64_t *size, openvdbr_error *error);
+};
+using GetVolumeApi = const openvdbr_volume_api_v1 *(uint32_t version);
+}
+
+bool NanoVDBMedium::RuntimeAvailable() {
+  Rcpp::Function check = Rcpp::Environment::namespace_env("rayrender")["openvdbr_available"];
+  Rcpp::LogicalVector available = check();
+  return available[0] == TRUE;
+}
+
 struct NanoVDBMedium::Data {
-  Rcpp::Environment provider = Rcpp::Environment::namespace_env("openvdbr");
+  Rcpp::Environment provider;
   const openvdbr_volume_api_v1 *api = nullptr;
   openvdbr_volume_buffer *density = nullptr, *temperature = nullptr;
   uint64_t density_bytes = 0, temperature_bytes = 0;
@@ -18,7 +44,11 @@ struct NanoVDBMedium::Data {
   Data() {
     // Resolve on the main R thread. Rendering only reads immutable grids;
     // it performs no R calls or runtime lookups in the sampling hot path.
-    auto get_api = reinterpret_cast<openvdbr_get_volume_api_v1_fn>(
+    if (!NanoVDBMedium::RuntimeAvailable())
+      throw std::runtime_error("Rendering OpenVDB and NanoVDB volumes requires openvdbr >= 13.1.0-5. "
+                               "Install it with install.packages(\"openvdbr\").");
+    provider = Rcpp::Environment::namespace_env("openvdbr");
+    auto get_api = reinterpret_cast<GetVolumeApi *>(
         R_GetCCallable("openvdbr", "openvdbr_get_volume_api_v1"));
     api = get_api(1);
     if (!api || api->abi_version != 1 || api->struct_size < sizeof(openvdbr_volume_api_v1) ||

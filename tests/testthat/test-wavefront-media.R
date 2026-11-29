@@ -121,6 +121,7 @@ test_that('Metal preserves nested media, transforms and native grid interpolatio
 })
 
 test_that('Metal sparse OpenVDB and NanoVDB retain transforms, tiles and temperature', {
+  skip_if_not_installed("openvdbr", "13.1.0-5")
   probe = suppressWarnings(wavefront_medium_render(set_medium(
     cube(),
     homogeneous_medium()

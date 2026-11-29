@@ -122,6 +122,7 @@ private:
 };
 class NanoVDBMedium final : public Medium {
 public:
+  static bool RuntimeAvailable();
   explicit NanoVDBMedium(const Rcpp::List &description);
   ~NanoVDBMedium();
   size_t MemoryBytes() const override;

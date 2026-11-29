@@ -250,19 +250,21 @@ context("Density-selected atmospheric haze") {
       MediumHazeIterator tagged(&medium, Ray(point3f(0), vec3f(0, 0, 1)), 2, true);
       expect_false(tagged.Next()->integrate);
     }
-    Rcpp::Function test_path = Rcpp::Environment::namespace_env("testthat")["test_path"];
-    description["density_scale"] = 1.;
-    description["haze_density_threshold"] = .5;
-    description["filename"] = test_path("fixtures", "volumes", "tiles.nvdb");
-    description["density_grid"] = "density";
-    description["temperature_grid"] = R_NilValue;
-    NanoVDBMedium medium(description);
-    MediumHazeIterator iterator(&medium, Ray(point3f(3, 3, -3), vec3f(0, 0, 1)), 14, true);
-    auto air = iterator.Next(), dense = iterator.Next(), tail = iterator.Next();
-    expect_true((air->integrate && !dense->integrate && tail->integrate));
-    expect_true(std::abs(air->t_max - 2.5) < 1e-10);
-    expect_true(std::abs(dense->t_max - 10.5) < 1e-10);
-    expect_true(tail->t_max == 14);
+    if (NanoVDBMedium::RuntimeAvailable()) {
+      Rcpp::Function test_path = Rcpp::Environment::namespace_env("testthat")["test_path"];
+      description["density_scale"] = 1.;
+      description["haze_density_threshold"] = .5;
+      description["filename"] = test_path("fixtures", "volumes", "tiles.nvdb");
+      description["density_grid"] = "density";
+      description["temperature_grid"] = R_NilValue;
+      NanoVDBMedium medium(description);
+      MediumHazeIterator iterator(&medium, Ray(point3f(3, 3, -3), vec3f(0, 0, 1)), 14, true);
+      auto air = iterator.Next(), dense = iterator.Next(), tail = iterator.Next();
+      expect_true((air->integrate && !dense->integrate && tail->integrate));
+      expect_true(std::abs(air->t_max - 2.5) < 1e-10);
+      expect_true(std::abs(dense->t_max - 10.5) < 1e-10);
+      expect_true(tail->t_max == 14);
+    }
   }
   test_that("disabled haze and an absent cutoff bypass heterogeneous density traversal") {
     class CountingMedium : public Medium {
@@ -395,19 +397,21 @@ context("Deterministic volume picking") {
     expect_true(std::abs(pick->p[0] - expected) < 1e-5);
   }
   test_that("NanoVDB picking respects sparse tiles and interpolation boundaries") {
-    Rcpp::Function test_path = Rcpp::Environment::namespace_env("testthat")["test_path"];
-    Rcpp::List description = medium_description();
-    description["filename"] = test_path("fixtures", "volumes", "tiles.nvdb");
-    description["density_grid"] = "density";
-    description["temperature_grid"] = R_NilValue;
-    PickingScene s;
-    s.Add(std::make_shared<NanoVDBMedium>(description), 10);
-    auto pick = PickRay(Ray(point3f(3, 3, -12), vec3f(0, 0, 1)), &s.world, &s.scene);
-    expect_true(bool(pick));
-    expect_true(std::abs(pick->p[2] - (-1 + std::sqrt(-2 * std::log(.85)))) < 1e-5);
-    pick = PickRay(Ray(point3f(3), vec3f(0, 0, 1)), &s.world, &s.scene);
-    expect_true(std::abs(pick->p[2] - (3 - std::log(.85))) < 1e-5);
-    expect_false(bool(PickRay(Ray(point3f(-3, -3, -12), vec3f(0, 0, 1)), &s.world, &s.scene)));
+    if (NanoVDBMedium::RuntimeAvailable()) {
+      Rcpp::Function test_path = Rcpp::Environment::namespace_env("testthat")["test_path"];
+      Rcpp::List description = medium_description();
+      description["filename"] = test_path("fixtures", "volumes", "tiles.nvdb");
+      description["density_grid"] = "density";
+      description["temperature_grid"] = R_NilValue;
+      PickingScene s;
+      s.Add(std::make_shared<NanoVDBMedium>(description), 10);
+      auto pick = PickRay(Ray(point3f(3, 3, -12), vec3f(0, 0, 1)), &s.world, &s.scene);
+      expect_true(bool(pick));
+      expect_true(std::abs(pick->p[2] - (-1 + std::sqrt(-2 * std::log(.85)))) < 1e-5);
+      pick = PickRay(Ray(point3f(3), vec3f(0, 0, 1)), &s.world, &s.scene);
+      expect_true(std::abs(pick->p[2] - (3 - std::log(.85))) < 1e-5);
+      expect_false(bool(PickRay(Ray(point3f(-3, -3, -12), vec3f(0, 0, 1)), &s.world, &s.scene)));
+    }
   }
   test_that("majorant partition and magnitude do not move the opacity target") {
     class RepartitionedMedium : public Medium {

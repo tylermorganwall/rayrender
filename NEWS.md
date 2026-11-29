@@ -1,3 +1,11 @@
+# rayrender 0.43.1
+
+## Other
+
+- Overall: `openvdbr` is now optional. Install it when you need to render
+  OpenVDB or NanoVDB files. Surface scenes, homogeneous media and dense grids
+  work with rayrender alone.
+
 # rayrender 0.43.0
 
 rayrender can now path trace on supported Mac GPUs, animate rigged glTF models,

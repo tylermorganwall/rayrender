@@ -649,6 +649,7 @@ test_that("PBRT NanoVDB imports permit density-only files", {
   medium = imported$scene$shape_info[[1]]$medium
   expect_equal(medium$filename, file)
   expect_true(medium$temperature_optional)
+  skip_if_not_installed("openvdbr", "13.1.0-5")
   expect_no_error(render_scene(
     imported$scene,
     width = 8,

@@ -211,12 +211,14 @@ grid_medium = function(
 #' `medium_transform` to place them inside the boundary. This is useful for smoke,
 #' clouds and fire exported from simulation tools, without creating dense R arrays.
 #'
-#' @details The `openvdbr` runtime loads float grids from `.vdb` files and from
-#'   raw, uncompressed, ZIP-compressed or BLOSC-compressed `.nvdb` files.
+#' @details Rendering this medium requires the optional package `openvdbr`
+#'   (version 13.1.0-5 or later). You can install it after installing rayrender.
+#'   It reads float grids from `.vdb` files and from raw, uncompressed,
+#'   ZIP-compressed or BLOSC-compressed `.nvdb` files.
 #'   OpenVDB grids are converted once to sparse NanoVDB storage during scene
 #'   construction; rendering samples that storage directly. Grids must be fog
 #'   volumes or scalar fields with finite, nonnegative values. Density must have
-#'   zero background. Convert signed distance fields with [openvdbr::vdb_fog()]
+#'   zero background. Convert signed distance fields with `openvdbr::vdb_fog()`
 #'   before writing them. `nanovdb_medium()` is an alias of `vdb_medium()`.
 #'
 #' @inheritParams homogeneous_medium
@@ -224,10 +226,9 @@ grid_medium = function(
 #' @param density_grid Default `"density"`. Name of the float density grid.
 #' @param temperature_grid Default `NULL`. Optional float temperature grid name.
 #' @return A reusable `ray_medium` description. Files are loaded during scene construction.
-#' @importFrom openvdbr vdb_version
 #' @md
 #' @export
-#' @examplesIf interactive() || identical(Sys.getenv("IN_PKGDOWN"), "true")
+#' @examplesIf (interactive() || identical(Sys.getenv("IN_PKGDOWN"), "true")) && requireNamespace("openvdbr", quietly = TRUE) && utils::packageVersion("openvdbr") >= "13.1.0-5"
 #' # A little moon made of fog: carve a crescent in a sparse volume.
 #' outer = openvdbr::vdb_sphere(1, voxel_size = 0.05)
 #' cutout = openvdbr::vdb_sphere(0.9, c(0.45, 0.2, 0), voxel_size = 0.05)
@@ -313,6 +314,14 @@ vdb_medium = function(
 #' @rdname vdb_medium
 #' @export
 nanovdb_medium = vdb_medium
+
+#' @return Whether the installed reader supports the volume runtime API.
+#' @keywords internal
+#' @noRd
+openvdbr_available = function() {
+  requireNamespace("openvdbr", quietly = TRUE) &&
+    utils::packageVersion("openvdbr") >= "13.1.0-5"
+}
 
 #' Attach a Medium to Closed Objects
 #'

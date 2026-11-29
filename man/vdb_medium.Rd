@@ -99,16 +99,18 @@ Native grid coordinates and affine transforms are retained; use
 clouds and fire exported from simulation tools, without creating dense R arrays.
 }
 \details{
-The \code{openvdbr} runtime loads float grids from \code{.vdb} files and from
-raw, uncompressed, ZIP-compressed or BLOSC-compressed \code{.nvdb} files.
+Rendering this medium requires the optional package \code{openvdbr}
+(version 13.1.0-5 or later). You can install it after installing rayrender.
+It reads float grids from \code{.vdb} files and from raw, uncompressed,
+ZIP-compressed or BLOSC-compressed \code{.nvdb} files.
 OpenVDB grids are converted once to sparse NanoVDB storage during scene
 construction; rendering samples that storage directly. Grids must be fog
 volumes or scalar fields with finite, nonnegative values. Density must have
-zero background. Convert signed distance fields with \code{\link[openvdbr:vdb_fog]{openvdbr::vdb_fog()}}
+zero background. Convert signed distance fields with \code{openvdbr::vdb_fog()}
 before writing them. \code{nanovdb_medium()} is an alias of \code{vdb_medium()}.
 }
 \examples{
-\dontshow{if (interactive() || identical(Sys.getenv("IN_PKGDOWN"), "true")) withAutoprint(\{ # examplesIf}
+\dontshow{if ((interactive() || identical(Sys.getenv("IN_PKGDOWN"), "true")) && requireNamespace("openvdbr", quietly = TRUE) && utils::packageVersion("openvdbr") >= "13.1.0-5") withAutoprint(\{ # examplesIf}
 # A little moon made of fog: carve a crescent in a sparse volume.
 outer = openvdbr::vdb_sphere(1, voxel_size = 0.05)
 cutout = openvdbr::vdb_sphere(0.9, c(0.45, 0.2, 0), voxel_size = 0.05)
