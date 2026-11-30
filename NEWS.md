@@ -1,3 +1,10 @@
+# rayrender 0.43.2
+
+## Other
+
+- `ptexr` is now optional. rayrender loads it when a render first opens a Ptex
+  texture. You can install it later in the same R session.
+
 # rayrender 0.43.1
 
 ## Other

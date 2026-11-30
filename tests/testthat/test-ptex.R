@@ -47,7 +47,21 @@ test_that("Ptex descriptors validate and survive serialization without opening t
   expect_error(texture_ptex("missing.ptx"), "existing")
 })
 
+test_that("opening a Ptex texture explains how to install its optional reader", {
+  skip_if(!is.null(ptex_runtime_api()), "ptexr is available")
+  file = tempfile(fileext = ".ptx")
+  file.create(file)
+  on.exit(unlink(file))
+  scene = sphere(material = diffuse(texture_ptex(file)))
+  expect_error(
+    ptex_test_render(scene),
+    'install.packages("ptexr")',
+    fixed = TRUE
+  )
+})
+
 test_that("Ptex source faces survive memory, PLY, batching and instancing", {
+  skip_if_not_installed("ptexr", "2.5.4-1")
   root = tempfile()
   dir.create(root)
   on.exit(unlink(root, recursive = TRUE))
@@ -96,6 +110,7 @@ test_that("Ptex source faces survive memory, PLY, batching and instancing", {
 })
 
 test_that("Ptex imports match PBRT encoding, scalar averaging and scale", {
+  skip_if_not_installed("ptexr", "2.5.4-1")
   root = tempfile()
   dir.create(root)
   on.exit(unlink(root, recursive = TRUE))
@@ -129,6 +144,7 @@ test_that("Ptex imports match PBRT encoding, scalar averaging and scale", {
 })
 
 test_that("Ptex preserves face-local UVs without an image v flip", {
+  skip_if_not_installed("ptexr", "2.5.4-1")
   root = tempfile()
   dir.create(root)
   on.exit(unlink(root, recursive = TRUE))
@@ -161,6 +177,7 @@ test_that("Ptex preserves face-local UVs without an image v flip", {
 })
 
 test_that("ray differentials filter Ptex detail at a distance", {
+  skip_if_not_installed("ptexr", "2.5.4-1")
   file = tempfile(fileext = ".ptx")
   on.exit(unlink(file))
   face = array(0, c(64, 64, 1))
@@ -186,6 +203,7 @@ test_that("ray differentials filter Ptex detail at a distance", {
 })
 
 test_that("PLY polygon triangulation retains the source Ptex face", {
+  skip_if_not_installed("ptexr", "2.5.4-1")
   root = tempfile()
   dir.create(root)
   on.exit(unlink(root, recursive = TRUE))
@@ -228,6 +246,7 @@ test_that("PLY polygon triangulation retains the source Ptex face", {
 })
 
 test_that("Ptex colors reach both diffuse-transmission lobes", {
+  skip_if_not_installed("ptexr", "2.5.4-1")
   root = tempfile()
   dir.create(root)
   on.exit(unlink(root, recursive = TRUE))
@@ -255,6 +274,7 @@ test_that("Ptex colors reach both diffuse-transmission lobes", {
 })
 
 test_that("Ptex bump maps affect shading equally through memory and lazy PLY", {
+  skip_if_not_installed("ptexr", "2.5.4-1")
   root = tempfile()
   dir.create(root)
   on.exit(unlink(root, recursive = TRUE))
@@ -287,6 +307,7 @@ test_that("Ptex bump maps affect shading equally through memory and lazy PLY", {
 })
 
 test_that("Ptex failure warnings are aggregated after worker completion", {
+  skip_if_not_installed("ptexr", "2.5.4-1")
   file = tempfile(fileext = ".ptx")
   on.exit(unlink(file))
   ptexr::ptex_write(file, list(array(.5, c(4, 4, 1))))

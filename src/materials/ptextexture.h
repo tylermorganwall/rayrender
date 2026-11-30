@@ -2,11 +2,24 @@
 #define RAYRENDER_PTEX_TEXTURE_H
 
 #include "texture.h"
-#include <ptex/ptex_api.h>
+#include <cstdint>
 #include <atomic>
 #include <mutex>
 #include <string>
 #include <vector>
+
+// Face metadata and filter IDs shared with the ptexr v1 runtime.
+struct ptex_info_v1 {
+  int32_t mesh_type, data_type, faces, channels, alpha_channel, u_border, v_border;
+};
+struct ptex_face_v1 {
+  int32_t width, height, adjacent_faces[4], adjacent_edges[4], subface;
+};
+struct ptex_api_v1;
+struct ptex_cache;
+struct ptex_texture;
+constexpr int PTEX_POINT = 0;
+constexpr int PTEX_MITCHELL = 7;
 
 // The provider owns its implementation. Only opaque handles and the versioned
 // C function table cross the package boundary (no Ptex C++ ABI or static link).

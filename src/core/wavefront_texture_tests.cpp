@@ -64,6 +64,9 @@ context("Metal texture evaluation") {
   }
   test_that("Ptex atlas lookups preserve face IDs and decode after interpolation") {
     if (!MetalWavefrontAvailable()) return;
+    Rcpp::Function get_api = Rcpp::Environment::namespace_env("rayrender")["ptex_runtime_api"];
+    Rcpp::RObject api_handle = get_api();
+    if (api_handle.isNULL()) return;
     Rcpp::Function temporary = Rcpp::Environment::base_env()["tempfile"];
     Rcpp::Function remove = Rcpp::Environment::base_env()["unlink"];
     Rcpp::Function write = Rcpp::Environment::namespace_env("ptexr")["ptex_write"];

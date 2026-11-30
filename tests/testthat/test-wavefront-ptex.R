@@ -72,6 +72,7 @@ wavefront_ptex_panel = function(face = 0L) {
 }
 
 test_that("Metal Ptex keeps source faces, encoding and compositional scalar values", {
+  skip_if_not_installed("ptexr", "2.5.4-1")
   skip_if_not_installed("rayvertex")
   file = tempfile(fileext = ".ptx")
   on.exit(unlink(file))
@@ -118,6 +119,7 @@ test_that("Metal Ptex keeps source faces, encoding and compositional scalar valu
 })
 
 test_that("Metal Ptex preserves UV orientation, minification and atlas limits", {
+  skip_if_not_installed("ptexr", "2.5.4-1")
   skip_if_not_installed("rayvertex")
   file = tempfile(fileext = ".ptx")
   on.exit(unlink(file))
@@ -154,6 +156,7 @@ test_that("Metal Ptex preserves UV orientation, minification and atlas limits", 
 })
 
 test_that("Metal Ptex follows triangle charts and moving instances", {
+  skip_if_not_installed("ptexr", "2.5.4-1")
   skip_if_not_installed("rayvertex")
   file = tempfile(fileext = ".ptx")
   on.exit(unlink(file))
@@ -178,6 +181,7 @@ test_that("Metal Ptex follows triangle charts and moving instances", {
 })
 
 test_that("Metal Ptex rejects an atlas that cannot fit without corrupting the scene", {
+  skip_if_not_installed("ptexr", "2.5.4-1")
   skip_if_not_installed("rayvertex")
   # Check device availability before exercising an intentional fallback.
   wavefront_ptex_render(raymesh_model(
@@ -214,6 +218,7 @@ test_that("Metal Ptex rejects an atlas that cannot fit without corrupting the sc
 })
 
 test_that("Metal aggregates invalid Ptex lookups and resets diagnostics between renders", {
+  skip_if_not_installed("ptexr", "2.5.4-1")
   file = tempfile(fileext = '.ptx')
   on.exit(unlink(file))
   ptexr::ptex_write(file, list(array(.5, c(4, 4, 1))))

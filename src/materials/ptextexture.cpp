@@ -1,15 +1,49 @@
 #include "ptextexture.h"
 #include "texturecache.h"
-#include <ptex/ptex_r.h>
 #include <algorithm>
 #include <cmath>
 
+// Consumer layout of ptexr::ptex_api() v1. The provider owns all native handles.
+extern "C" {
+struct ptex_error { char message[512]; };
+struct ptex_stats_v1 {
+  uint64_t memory_used, peak_memory_used, files_open, peak_files_open;
+  uint64_t files_accessed, file_reopens, block_reads;
+};
+struct ptex_filter_v1 {
+  int32_t filter, lerp, no_edge_blend;
+  float sharpness;
+};
+struct ptex_api_v1 {
+  uint32_t abi_version, struct_size;
+  const char* (*version)();
+  int32_t (*cache_create)(int32_t max_files, uint64_t max_bytes, int32_t premultiply,
+                          ptex_cache**, ptex_error*);
+  void (*cache_destroy)(ptex_cache*);
+  int32_t (*cache_stats)(ptex_cache*, ptex_stats_v1*, ptex_error*);
+  int32_t (*texture_open)(ptex_cache*, const char* path, ptex_texture**, ptex_error*);
+  void (*texture_destroy)(ptex_texture*);
+  int32_t (*texture_info)(ptex_texture*, ptex_info_v1*, ptex_error*);
+  int32_t (*face_info)(ptex_texture*, int32_t face, ptex_face_v1*, ptex_error*);
+  int32_t (*sample)(ptex_texture*, const ptex_filter_v1*, int32_t face, float u, float v,
+                    float du1, float dv1, float du2, float dv2, int32_t first_channel,
+                    int32_t count, float* result, ptex_error*);
+};
+}
+constexpr int32_t PTEX_OK = 0;
+
 PtexRuntime::PtexRuntime() {
   Rcpp::Environment base = Rcpp::Environment::base_env();
-  Rcpp::Environment provider = Rcpp::Environment::namespace_env("ptexr");
-  Rcpp::Function get_api = provider["ptex_api"];
+  Rcpp::Function get_api = Rcpp::Environment::namespace_env("rayrender")["ptex_runtime_api"];
   api_handle = get_api();
-  api = ptex_api_from_R_v1(api_handle);
+  if (api_handle.isNULL())
+    Rcpp::stop("Rendering Ptex textures requires ptexr >= 2.5.4-1. "
+               "Install it with install.packages(\"ptexr\").");
+  if (TYPEOF(api_handle) != EXTPTRSXP || R_ExternalPtrTag(api_handle) != Rf_install("ptex.api.v1"))
+    Rcpp::stop("Invalid ptexr runtime API handle.");
+  api = static_cast<const ptex_api_v1*>(R_ExternalPtrAddr(api_handle));
+  if (!api || api->abi_version != 1 || api->struct_size < sizeof(*api))
+    Rcpp::stop("Incompatible or expired ptexr runtime API.");
 
   Rcpp::Function get_option = base["getOption"];
   double files = Rcpp::as<double>(get_option("rayrender.ptex_cache_files", 100));

@@ -29,8 +29,8 @@ arranging them into a shared 2D texture image would be cumbersome. For
 example, localized weathering on an irregular sculpture or
 a different painted pattern on each panel of a patchwork object. Ptex gives
 each mesh face its own image, avoiding the need to unwrap and pack the whole
-mesh into a UV atlas. This function reads those images from a Ptex file made
-for the mesh, using the \pkg{ptexr} package.
+mesh into a UV atlas. Rendering a Ptex texture requires the optional package
+\pkg{ptexr} (version 2.5.4-1 or later). You can install it after rayrender.
 }
 \details{
 Face images can have different resolutions, letting an artist allocate more
@@ -88,7 +88,7 @@ Verbose rendering reports cache statistics. The provider stays loaded for
 the render; do not explicitly unload its DLL while rendering.
 }
 \examples{
-\dontshow{if (interactive() || identical(Sys.getenv("IN_PKGDOWN"), "true")) withAutoprint(\{ # examplesIf}
+\dontshow{if ((interactive() || identical(Sys.getenv("IN_PKGDOWN"), "true")) && requireNamespace("ptexr", quietly = TRUE) && utils::packageVersion("ptexr") >= "2.5.4-1") withAutoprint(\{ # examplesIf}
 # Two tiny quilt panels, each painted in its own Ptex face.
 file = tempfile(fileext = ".ptx")
 warm = cool = array(0, c(16, 16, 3))

@@ -5,8 +5,8 @@
 #' example, localized weathering on an irregular sculpture or
 #' a different painted pattern on each panel of a patchwork object. Ptex gives
 #' each mesh face its own image, avoiding the need to unwrap and pack the whole
-#' mesh into a UV atlas. This function reads those images from a Ptex file made
-#' for the mesh, using the \pkg{ptexr} package.
+#' mesh into a UV atlas. Rendering a Ptex texture requires the optional package
+#' \pkg{ptexr} (version 2.5.4-1 or later). You can install it after rayrender.
 #'
 #' @param filename Existing Ptex file containing one or three channels.
 #' @param type Default `"color"`. Output type, either `"color"` or `"scalar"`.
@@ -18,7 +18,6 @@
 #' `"bilinear"`, `"box"`, `"gaussian"`, `"bicubic"`, `"bspline"`,
 #' `"catmullrom"`, or `"mitchell"`.
 #' @return A composable `ray_texture` descriptor.
-#' @importFrom ptexr ptex_api
 #' @export
 #' @md
 #' @details
@@ -77,7 +76,7 @@
 #' an aggregated warning after rendering; missing files fail during setup.
 #' Verbose rendering reports cache statistics. The provider stays loaded for
 #' the render; do not explicitly unload its DLL while rendering.
-#' @examplesIf interactive() || identical(Sys.getenv("IN_PKGDOWN"), "true")
+#' @examplesIf (interactive() || identical(Sys.getenv("IN_PKGDOWN"), "true")) && requireNamespace("ptexr", quietly = TRUE) && utils::packageVersion("ptexr") >= "2.5.4-1"
 #' # Two tiny quilt panels, each painted in its own Ptex face.
 #' file = tempfile(fileext = ".ptx")
 #' warm = cool = array(0, c(16, 16, 3))
@@ -163,4 +162,17 @@ texture_ptex = function(
     filter = match(filter, filters) - 1L,
     pbrt_encoding = FALSE
   )
+}
+
+#' @return A handle to the supported Ptex runtime API, or `NULL` if unavailable.
+#' @keywords internal
+#' @noRd
+ptex_runtime_api = function() {
+  if (
+    requireNamespace("ptexr", quietly = TRUE) &&
+      utils::packageVersion("ptexr") >= "2.5.4-1"
+  ) {
+    return(ptexr::ptex_api())
+  }
+  NULL
 }

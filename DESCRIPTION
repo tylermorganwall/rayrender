@@ -1,7 +1,7 @@
 Package: rayrender
 Type: Package
 Title: Build and Render 3D Scenes with Path Tracing
-Version: 0.43.0
+Version: 0.43.2
 Date: 2026-11-26
 Authors@R: c(person("Tyler", "Morgan-Wall", email = "tylermw@gmail.com",
     role = c("aut", "cph", "cre"), comment = c(ORCID = "0000-0002-3131-3814")),
@@ -28,9 +28,9 @@ Imports:
     cli,
     callr,
     pillar,
-    skymodelr (>= 0.7.0),
-    ptexr (>= 2.5.4-1)
+    skymodelr (>= 0.7.0)
 Suggests:
+    ptexr (>= 2.5.4-1),
     openvdbr (>= 13.1.0-5),
     libopenusd (>= 26.8.0-0),
     digest,
@@ -47,7 +47,7 @@ Suggests:
     rayshader (>= 0.38.13),
     xml2,
     rgl
-LinkingTo: cgltf (>= 1.15.0-0), Rcpp, RcppThread (>= 2.4.0), progress, spacefillr (>= 0.3.0), testthat, libopenexr (>= 3.4.12-6), libimath (>= 3.2.2), skymodelr (>= 0.6.5), glmheaders (>= 1.0.1-1), openpbr (>= 1.1.1-0), piton (>= 1.0.1), ptexr (>= 2.5.4-0), stbimageheaders (>= 0.2.0)
+LinkingTo: cgltf (>= 1.15.0-0), Rcpp, RcppThread (>= 2.4.0), progress, spacefillr (>= 0.3.0), testthat, libopenexr (>= 3.4.12-6), libimath (>= 3.2.2), skymodelr (>= 0.6.5), glmheaders (>= 1.0.1-1), openpbr (>= 1.1.1-0), piton (>= 1.0.1), stbimageheaders (>= 0.2.0)
 Remotes:
     tylermorganwall/cgltf,
     tylermorganwall/glmheaders,
