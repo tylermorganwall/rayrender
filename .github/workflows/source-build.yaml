@@ -57,9 +57,6 @@ jobs:
           [[ $package =~ ^[A-Za-z][A-Za-z0-9.]*$ && $version =~ ^[0-9][A-Za-z0-9.+-]*$ ]] || { echo 'Unexpected package name or version' >&2; exit 1; }
           tar -xOzf "${archives[0]}" "$package/DESCRIPTION" > "$RUNNER_TEMP/source-build/DESCRIPTION"
           Rscript --vanilla -e 'a <- commandArgs(TRUE); f <- c("Package", "Version"); stopifnot(identical(read.dcf(a[1], fields = f), read.dcf(a[2], fields = f)))' "$GITHUB_WORKSPACE/DESCRIPTION" "$RUNNER_TEMP/source-build/DESCRIPTION"
-          tar -tzf "${archives[0]}" > "$RUNNER_TEMP/source-build/archive-files"
-          grep -Fxq "$package/inst/doc/composable-textures.html" "$RUNNER_TEMP/source-build/archive-files"
-          grep -Fxq "$package/inst/doc/model-animation.html" "$RUNNER_TEMP/source-build/archive-files"
           [[ $GITHUB_SHA =~ ^[0-9a-f]{40}$ ]] || { echo 'Unexpected commit SHA' >&2; exit 1; }
           [[ $GITHUB_RUN_ID =~ ^[1-9][0-9]*$ && $GITHUB_RUN_NUMBER =~ ^[1-9][0-9]*$ && $GITHUB_RUN_ATTEMPT =~ ^[1-9][0-9]*$ ]] || { echo 'Unexpected run metadata' >&2; exit 1; }
           branch_slug=$(printf '%s' "$GITHUB_REF_NAME" | LC_ALL=C.UTF-8 sed 's/[^A-Za-z0-9._-]/-/g' | cut -c1-60)
@@ -75,6 +72,16 @@ jobs:
             > "$RUNNER_TEMP/source-output/source-build.json"
           printf '%s  %s\n' "$digest" "$filename" > "$RUNNER_TEMP/source-output/$filename.sha256"
           cat "$RUNNER_TEMP/source-output/source-build.json"
+      - name: Check the rendered vignettes are in the archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          archives=("$RUNNER_TEMP/source-build/"*.tar.gz)
+          [[ ${#archives[@]} == 1 ]]
+          tar -tzf "${archives[0]}" > "$RUNNER_TEMP/source-build/archive-files"
+          grep -Fxq "rayrender/inst/doc/composable-textures.html" "$RUNNER_TEMP/source-build/archive-files"
+          grep -Fxq "rayrender/inst/doc/model-animation.html" "$RUNNER_TEMP/source-build/archive-files"
       - name: Choose artifact name
         id: artifact-name
         shell: bash
