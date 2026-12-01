@@ -13,8 +13,8 @@ permissions:
 jobs:
   build:
     name: Build and verify source tarball
-    runs-on: ubuntu-latest
-    timeout-minutes: 35
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
     outputs:
       artifact-name: ${{ steps.artifact-name.outputs.name }}
     steps:
@@ -24,20 +24,20 @@ jobs:
           persist-credentials: false
       - uses: r-lib/actions/setup-r@v2
         with:
-          r-version: release
-          use-public-rspm: true
+          r-version: '4.6.2'
       - name: Test safe publication behavior
         run: node --test .github/scripts/publish-source.test.cjs .github/scripts/test-source-build.cjs
-      # R CMD build installs rayrender temporarily to build its vignettes.
       - uses: r-lib/actions/setup-pandoc@v2
-      - name: Install Blosc runtime for cached openvdbr builds
-        run: bash .github/install-blosc-runtime.sh
-      - name: Select compatible dependency versions
-        id: dependency-pins
-        run: Rscript .github/dependency-pins.R
-      - uses: r-lib/actions/setup-r-dependencies@v2
-        with:
-          extra-packages: ${{ steps.dependency-pins.outputs.packages }}
+      - name: Install Linux runtime libraries for the R binaries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libblas3 liblapack3 libfontconfig1 libfreetype6 libfribidi0 libharfbuzz0b \
+            libicu78 libjpeg-turbo8 libpng16-16t64 libtiff6 libuv1t64 libwebp7 libwebpmux3 libxml2-16
+      - name: Install R dependencies from Linux binaries
+        env:
+          R_PLATFORM_PKGTYPE: linux.binary.resolute-x86_64
+        run: Rscript --vanilla .github/scripts/install-source-build-binaries.R
       - name: Build the triggering commit
         shell: bash
         run: |
@@ -72,6 +72,16 @@ jobs:
             > "$RUNNER_TEMP/source-output/source-build.json"
           printf '%s  %s\n' "$digest" "$filename" > "$RUNNER_TEMP/source-output/$filename.sha256"
           cat "$RUNNER_TEMP/source-output/source-build.json"
+      - name: Check the rendered vignettes are in the archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          archives=("$RUNNER_TEMP/source-build/"*.tar.gz)
+          [[ ${#archives[@]} == 1 ]]
+          tar -tzf "${archives[0]}" > "$RUNNER_TEMP/source-build/archive-files"
+          grep -Fxq "rayrender/inst/doc/composable-textures.html" "$RUNNER_TEMP/source-build/archive-files"
+          grep -Fxq "rayrender/inst/doc/model-animation.html" "$RUNNER_TEMP/source-build/archive-files"
       - name: Choose artifact name
         id: artifact-name
         shell: bash
