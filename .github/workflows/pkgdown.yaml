@@ -62,15 +62,20 @@ jobs:
             }
             core.setOutput('ready', String(published));
 
-  coverage:
-    name: Measure coverage
+  coverage-shard:
+    name: Measure coverage shard ${{ matrix.shard }}
     runs-on: ubuntu-latest
     needs: history-ready
     if: needs.history-ready.outputs.ready == 'true'
     timeout-minutes: 120
-    outputs:
-      artifact-id: ${{ steps.coverage-artifact.outputs.artifact-id }}
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        shard: [1, 2, 3]
     env:
+      RAYRENDER_COVERAGE_SHARD: ${{ matrix.shard }}
+      RAYRENDER_COVERAGE_SOURCE: ${{ needs.history-ready.outputs.source_sha }}
       RGL_USE_NULL: "true"
       NOT_CRAN: "true"
       IS_GHA: "true"
@@ -96,7 +101,7 @@ jobs:
           # covr 4.1.0, pinned to the upstream release commit.
           extra-packages: |
             github::r-lib/covr@97f4b1e0fdd9c4a68f7bf93ea9343bc3e42490ce
-            any::htmltools
+            any::digest
             libopenusd=?ignore
             ${{ steps.dependency-pins.outputs.packages }}
           needs: coverage
@@ -110,13 +115,15 @@ jobs:
           }
           stopifnot(!requireNamespace("libopenusd", quietly = TRUE))
 
-      - name: Build SVG and HTML report
+      - name: Run the assigned coverage tests
         run: |
           export RAYRENDER_TEST_TIMING_LOG="$RUNNER_TEMP/rayrender-test-timings.log"
+          export RAYRENDER_COVERAGE_MANIFEST="$RUNNER_TEMP/rayrender-test-cases.tsv"
           : > "$RAYRENDER_TEST_TIMING_LOG"
-          Rscript --vanilla .github/coverage.R \
+          : > "$RAYRENDER_COVERAGE_MANIFEST"
+          Rscript --vanilla .github/coverage.R measure \
             "$RUNNER_TEMP/coverage-install" \
-            "$RUNNER_TEMP/coverage-report" &
+            "$RUNNER_TEMP/coverage-shard" &
           coverage_pid=$!
           tail -n +1 -f --pid="$coverage_pid" "$RAYRENDER_TEST_TIMING_LOG" &
           timing_pid=$!
@@ -133,6 +140,52 @@ jobs:
           if [ -d "$dir" ]; then
             find "$dir" -type f -name '*.Rout*' -print -exec tail -n 150 {} \;
           fi
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: rayrender-coverage-${{ github.run_attempt }}-shard-${{ matrix.shard }}
+          path: ${{ runner.temp }}/coverage-shard/
+          if-no-files-found: error
+          retention-days: 14
+
+  coverage:
+    name: Verify and merge coverage shards
+    needs: [history-ready, coverage-shard]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      RAYRENDER_COVERAGE_SOURCE: ${{ needs.history-ready.outputs.source_sha }}
+    outputs:
+      artifact-id: ${{ steps.coverage-artifact.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.history-ready.outputs.source_sha }}
+          persist-credentials: false
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          packages: github::r-lib/covr@97f4b1e0fdd9c4a68f7bf93ea9343bc3e42490ce, any::htmltools
+          dependencies: 'NA'
+          install-pandoc: false
+          install-quarto: false
+
+      - name: Add this run's test coverage shards
+        uses: actions/download-artifact@v4
+        with:
+          pattern: rayrender-coverage-${{ github.run_attempt }}-shard-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/rayrender-coverage-shards
+
+      - name: Verify all assigned cases and build the report
+        run: >-
+          Rscript --vanilla .github/coverage.R report
+          "$RUNNER_TEMP/rayrender-coverage-shards"
+          "$RUNNER_TEMP/coverage-report"
 
       - uses: actions/upload-artifact@v7
         id: coverage-artifact

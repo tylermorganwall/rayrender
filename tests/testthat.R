@@ -47,7 +47,24 @@ if (nzchar(timing_log)) {
   options(testthat.default_check_reporter = timing_reporter$new())
 }
 
-if (!isTRUE(as.logical(Sys.getenv("RAY_COLOR_DEBUG", "false")))) {
+shard = Sys.getenv("RAYRENDER_COVERAGE_SHARD")
+if (nzchar(shard)) {
+  stopifnot(shard %in% c("1", "2", "3"),
+            nzchar(Sys.getenv("RAYRENDER_COVERAGE_MANIFEST")))
+  options(rayrender.coverage.shard = as.integer(shard))
+}
+if (shard %in% c("2", "3")) {
+  # Only the independently seeded argument grid is sharded. The primary
+  # shard still visits every ordinary test file in the existing order.
+  Sys.setenv(TESTTHAT_IS_CHECKING = "true")
+  options(cli.hyperlink = FALSE)
+  run = test_file(
+    "testthat/test-basic-rendering.R", desc = "render_scene basic options",
+    package = "rayrender", load_package = "installed", stop_on_failure = TRUE,
+    reporter = getOption("testthat.default_check_reporter", "Check")
+  )
+  stopifnot(identical(as.data.frame(run)$test, "render_scene basic options"))
+} else if (!isTRUE(as.logical(Sys.getenv("RAY_COLOR_DEBUG", "false")))) {
   if (isTRUE(as.logical(Sys.getenv("NOT_CRAN", "false")))) {
     test_check("rayrender", filter = c("integrator|cpp"), invert = TRUE)
   } else {
