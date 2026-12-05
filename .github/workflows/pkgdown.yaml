@@ -141,6 +141,17 @@ jobs:
             find "$dir" -type f -name '*.Rout*' -print -exec tail -n 150 {} \;
           fi
 
+      - name: Preserve failed coverage test snapshots and logs
+        if: ${{ failure() && matrix.shard == 1 }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: rayrender-coverage-failures-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/coverage-install/**/*-tests/**/*.Rout*
+            ${{ runner.temp }}/coverage-install/**/*-tests/testthat/_snaps/**
+          if-no-files-found: warn
+          retention-days: 14
+
       - uses: actions/upload-artifact@v7
         with:
           name: rayrender-coverage-${{ github.run_attempt }}-shard-${{ matrix.shard }}
