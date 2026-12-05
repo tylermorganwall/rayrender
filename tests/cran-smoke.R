@@ -1,7 +1,7 @@
 # Small end-to-end checks shipped with the package. The larger rendering and
 # reference-image suite remains a developer check.
-library(rayrender)
-local({
+if (identical(Sys.getenv("RAYRENDER_COVERAGE_SHARD", "1"), "1")) local({
+  library(rayrender)
   previous = options(cores = 2L)
   on.exit(options(previous), add = TRUE)
   surfaces = sphere(
@@ -61,5 +61,9 @@ local({
       all(is.finite(image)),
       max(image[,, 1:3]) > 0
     )
+  }
+  manifest = Sys.getenv("RAYRENDER_COVERAGE_MANIFEST")
+  if (nzchar(manifest)) {
+    cat("once\tcran_smoke\t1\n", file = manifest, append = TRUE)
   }
 })

@@ -527,11 +527,17 @@ test_that("frozen internal poses retain placement and unrelated object blur", {
   )
   times = c(.5, 1.8, -.1, .5)
   withr::local_options(warn = 2)
+  metal_unavailable = paste0(
+    "^(Metal was not enabled|this Metal device does not support|",
+    "Metal wavefront requires macOS 11)"
+  )
+  cpu_frames = NULL
   for (backend in c("nee", "metal")) {
     # Deliberately exclude frame time from the shutter: pose time must still
     # be the requested frame, while placement follows the later exposure.
     offsets = c(.125, .625)
     messages = character()
+    metal_warnings = 0L
     set.seed(617)
     frames = withCallingHandlers(
       do.call(
@@ -546,14 +552,28 @@ test_that("frozen internal poses retain placement and unrelated object blur", {
           settings
         )
       ),
+      warning = function(w) {
+        reason = sub("^Metal wavefront: ", "", conditionMessage(w))
+        if (backend == "metal" && grepl(metal_unavailable, reason)) {
+          metal_warnings <<- metal_warnings + 1L
+          invokeRestart("muffleWarning")
+        }
+      },
       message = function(m) {
         messages <<- c(messages, conditionMessage(m))
         invokeRestart("muffleMessage")
       }
     )
     expect_equal(sum(grepl("Internal model poses", messages)), 1)
-    if (backend == "metal" && !isTRUE(attr(frames[[1]], "wavefront")$used)) {
-      skip("Metal runtime unavailable")
+    if (backend == "nee") {
+      cpu_frames = frames
+    } else if (!isTRUE(attr(frames[[1]], "wavefront")$used)) {
+      expect_gt(metal_warnings, 0L)
+      for (i in seq_along(frames)) {
+        expect_match(attr(frames[[i]], "wavefront")$fallback, metal_unavailable)
+        expect_identical(as.numeric(frames[[i]]), as.numeric(cpu_frames[[i]]))
+      }
+      next
     }
     expect_identical(as.numeric(frames[[1]]), as.numeric(frames[[4]]))
     for (i in seq_along(times)) {

@@ -797,8 +797,11 @@ TriangleMesh::TriangleMesh(Rcpp::NumericMatrix vertices,
       texIndices.push_back(indices(s,2));
     }
   }
-  
-  
+
+  // Triangles take three corner indices even when an attribute is absent.
+  if(!has_normals) normalIndices.assign(vertexIndices.size(), -1);
+  if(!has_tex) texIndices.assign(vertexIndices.size(), -1);
+
   //Material stuff
   if(!has_vertex_colors) {
     for (size_t s = 0; s < static_cast<size_t>(indices.nrow()); s++) {

@@ -12,7 +12,17 @@ compare_image = function(path1, path2) {
 run_tests = function(func, argument_grid, plot_prefix = "", ...) {
 	stopifnot(inherits(argument_grid, "data.frame"))
 
-	for (i in seq_len(nrow(argument_grid))) {
+	indices = seq_len(nrow(argument_grid))
+	shard = getOption("rayrender.coverage.shard", 0L)
+	manifest = Sys.getenv("RAYRENDER_COVERAGE_MANIFEST")
+	if (shard > 0L) {
+		# The main shard keeps the last case in each grid. Every case resets
+		# the seed, so the remaining suite starts from the usual RNG state.
+		indices = indices[(nrow(argument_grid) - indices) %% 3L == shard - 1L]
+		cat(sprintf("grid\t%s\t%d\n", plot_prefix, nrow(argument_grid)),
+		    file = manifest, append = TRUE)
+	}
+	for (i in indices) {
 		set.seed(123)
 		args = unlist(argument_grid[i, ], recursive = FALSE)
 		# test_filename = paste0(sprintf("%s-%s", substr(names(args),1,5), args),collapse="_")
@@ -33,6 +43,10 @@ run_tests = function(func, argument_grid, plot_prefix = "", ...) {
 		# args = append(args, list(filename = path))
 		do.call(func, args = args) |>
 			expect_no_error()
+		if (shard > 0L) {
+			cat(sprintf("case\t%s\t%d\n", plot_prefix, i),
+			    file = manifest, append = TRUE)
+		}
 		# expect_snapshot_file(name = test_filename, compare = compare_image)
 	}
 }
@@ -250,18 +264,24 @@ test_that("render_scene basic options", {
 		)
 	)
 
-	expect_error(render_scene(
-		scene1,
-		lookat = c(0, 0.5, 0),
-		width = 3,
-		bloom = TRUE
-	))
-	expect_error(render_scene(
-		scene1,
-		lookat = c(0, 0.5, 0),
-		height = 3,
-		bloom = TRUE
-	))
+	if (getOption("rayrender.coverage.shard", 0L) <= 1L) {
+		expect_error(render_scene(
+			scene1,
+			lookat = c(0, 0.5, 0),
+			width = 3,
+			bloom = TRUE
+		))
+		expect_error(render_scene(
+			scene1,
+			lookat = c(0, 0.5, 0),
+			height = 3,
+			bloom = TRUE
+		))
+		manifest = Sys.getenv("RAYRENDER_COVERAGE_MANIFEST")
+		if (nzchar(manifest)) {
+			cat("once\tbloom_dimensions\t2\n", file = manifest, append = TRUE)
+		}
+	}
 })
 
 test_that("post_process_scene applies preview exposure adjustment", {
