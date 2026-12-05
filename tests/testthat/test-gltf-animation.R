@@ -1,5 +1,5 @@
 gltf_fixture = function(name = "rigid.gltf") {
-  testthat::test_path("..", "..", "inst", "animation", "fixtures", name)
+  system.file("animation", "fixtures", name, package = "rayrender", mustWork = TRUE)
 }
 
 test_that("glTF, external buffers, and GLB decode the same owned source arrays", {

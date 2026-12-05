@@ -119,7 +119,7 @@ test_that("streamed frames preserve diagnostics without image attributes", {
     .package = "rayrender"
   )
   filename = tempfile(fileext = ".png")
-  on.exit(unlink(filename))
+  withr::defer(unlink(filename))
   frames = render_animation(
     sphere(),
     camera = camera(lookfrom = c(0, 0, 5)),
