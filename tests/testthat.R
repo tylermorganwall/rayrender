@@ -9,6 +9,44 @@
 library(testthat)
 library(rayrender)
 
+timing_log = Sys.getenv("RAYRENDER_TEST_TIMING_LOG")
+if (nzchar(timing_log)) {
+  # Test output stays buffered inside covr. Write timings separately so CI can
+  # show the active test even if the job does not finish.
+  write_timing = function(event, file, test = "") {
+    elapsed = proc.time()
+    cat(
+      sprintf(
+        "[rayrender tests] %s %-10s %s %s (elapsed %.2fs, CPU %.2fs)\n",
+        format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"),
+        event, file, test, elapsed[["elapsed"]], sum(elapsed[c("user.self", "sys.self", "user.child", "sys.child")])
+      ),
+      file = timing_log, append = TRUE
+    )
+  }
+  timing_reporter = R6::R6Class(
+    "RayrenderTimingReporter",
+    inherit = testthat::CheckReporter,
+    public = list(
+      file_name = "",
+      start_file = function(filename) {
+        self$file_name = basename(filename)
+        write_timing("file start", self$file_name)
+      },
+      end_file = function() {
+        write_timing("file end", self$file_name)
+      },
+      start_test = function(context, test) {
+        write_timing("test start", self$file_name, test)
+      },
+      end_test = function(context, test) {
+        write_timing("test end", self$file_name, test)
+      }
+    )
+  )
+  options(testthat.default_check_reporter = timing_reporter$new())
+}
+
 if (!isTRUE(as.logical(Sys.getenv("RAY_COLOR_DEBUG", "false")))) {
   if (isTRUE(as.logical(Sys.getenv("NOT_CRAN", "false")))) {
     test_check("rayrender", filter = c("integrator|cpp"), invert = TRUE)

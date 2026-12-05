@@ -111,10 +111,20 @@ jobs:
           stopifnot(!requireNamespace("libopenusd", quietly = TRUE))
 
       - name: Build SVG and HTML report
-        run: >-
-          Rscript --vanilla .github/coverage.R
-          "$RUNNER_TEMP/coverage-install"
-          "$RUNNER_TEMP/coverage-report"
+        run: |
+          export RAYRENDER_TEST_TIMING_LOG="$RUNNER_TEMP/rayrender-test-timings.log"
+          : > "$RAYRENDER_TEST_TIMING_LOG"
+          Rscript --vanilla .github/coverage.R \
+            "$RUNNER_TEMP/coverage-install" \
+            "$RUNNER_TEMP/coverage-report" &
+          coverage_pid=$!
+          tail -n +1 -f --pid="$coverage_pid" "$RAYRENDER_TEST_TIMING_LOG" &
+          timing_pid=$!
+          trap 'kill "$coverage_pid" "$timing_pid" 2>/dev/null || true' EXIT
+          status=0
+          wait "$coverage_pid" || status=$?
+          wait "$timing_pid"
+          exit "$status"
 
       - name: Show failed test output
         if: failure()
