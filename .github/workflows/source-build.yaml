@@ -37,7 +37,10 @@ jobs:
         run: Rscript .github/dependency-pins.R
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          extra-packages: ${{ steps.dependency-pins.outputs.packages }}
+          # Installing all Suggests builds rayrender via rayshader before R CMD build.
+          # Only the vignette tools and the lens vignette's XML helpers are needed here.
+          dependencies: '"hard"'
+          extra-packages: any::knitr any::rmarkdown any::xml2 ${{ steps.dependency-pins.outputs.packages }}
       - name: Build the triggering commit
         shell: bash
         run: |
