@@ -11,7 +11,7 @@ raymesh_model(
   z = 0,
   flip_transmittance = TRUE,
   verbose = FALSE,
-  importance_sample_lights = FALSE,
+  importance_sample_lights = TRUE,
   calculate_consistent_normals = TRUE,
   subdivision_levels = 0,
   displacement_texture = "",
@@ -43,8 +43,8 @@ the attenuation values directly.}
 
 \item{verbose}{Default `FALSE`. If `TRUE`, prints information about the mesh to the console.}
 
-\item{importance_sample_lights}{Default `TRUE`. Whether to importance sample lights specified in the OBJ material
-(objects with a non-zero Ke MTL material).}
+\item{importance_sample_lights}{Default `TRUE`. Include emissive faces from the raymesh materials
+in CPU direct-light sampling. When materials are overridden, the replacement material controls sampling.}
 
 \item{calculate_consistent_normals}{Default `TRUE`. Whether to calculate consistent vertex normals to prevent energy
 loss at edges.}

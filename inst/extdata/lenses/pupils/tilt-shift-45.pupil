@@ -1,0 +1,5 @@
+# Tilt and rise | rayrender analytic pupil
+focal_length 45
+f_number 2.8
+tilt_y 6
+shift_y 2

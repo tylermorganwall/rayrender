@@ -25,6 +25,10 @@ core/buildscene.o render_scene_rcpp.o render_animation_rcpp.o: core/buildscene.h
 gltf_rcpp.o: math/quaternion.h
 $(CPP_OBJECTS): core/timeline.h core/camera_track.h
 $(CPP_OBJECTS): core/camera.h
+core/camera.o core/polynomial_lens.o core/ghost_render.o polynomial_lens_rcpp.o render_scene_rcpp.o render_animation_rcpp.o: core/polynomial_lens.h core/pupil_ray.inc core/front_optic.inc core/front_glass.h core/front_glass.inc
+core/ghost_optics.o: core/front_glass.h core/front_glass.inc
+core/wavefront_metal.o: core/front_optic.inc core/front_glass.inc
+render_scene_rcpp.o render_animation_rcpp.o polynomial_lens_rcpp.o: polynomial_lens_rcpp.h core/polynomial_lens.h
 $(CPP_OBJECTS): core/wavefront_motion_layout.h
 $(CPP_OBJECTS): core/wavefront.h
 render_scene_rcpp.o render_animation_rcpp.o: core/wavefront_report.h
@@ -62,3 +66,5 @@ $(CPP_OBJECTS): core/camera.h math/animatedtransform.h
 
 # Shared screen projection and occlusion for stills and animation frames.
 render_scene_rcpp.o render_animation_rcpp.o: screen_overlays.h
+
+core/ghost_optics.o core/ghost_render.o core/camera.o polynomial_lens_rcpp.o render_scene_rcpp.o render_animation_rcpp.o: core/ghost_optics.h core/ghost_adapter.inc

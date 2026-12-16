@@ -1,0 +1,14 @@
+anamorphic-rotation: .........1
+
+══ Failed ══════════════════════════════════════════════════════════════════════
+── 1. Failure ('test-anamorphic-rotation.R:69:3'): the fitted triplet preserves 
+Expected `hybrid[1, 1]` to equal `exact[1, 1]`.
+Differences:
+  `actual`: 1.0
+`expected`: 0.0
+
+
+══ DONE ════════════════════════════════════════════════════════════════════════
+Error:
+! Test failures.
+Execution halted

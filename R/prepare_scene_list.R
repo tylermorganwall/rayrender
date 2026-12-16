@@ -277,29 +277,10 @@ prepare_scene_list = function(
 
   fov = ifelse(fov < 0, 0, fov)
   if (!is.na(camera_description_file)) {
-    camera_description_file = switch(
-      camera_description_file,
-      "50mm" = system.file("extdata", "dgauss.50mm.txt", package = "rayrender"),
-      "wide" = system.file("extdata", "wide.22mm.txt", package = "rayrender"),
-      "fisheye" = system.file(
-        "extdata",
-        "fisheye.10mm.txt",
-        package = "rayrender"
-      ),
-      "telephoto" = system.file(
-        "extdata",
-        "telephoto.250mm.txt",
-        package = "rayrender"
-      ),
-      camera_description_file
-    )
+    camera_description_file = resolve_lens_file(camera_description_file)
 
     if (file.exists(camera_description_file)) {
-      real_camera_info = as.matrix(utils::read.table(
-        camera_description_file,
-        header = FALSE,
-        comment.char = "#"
-      ))
+      real_camera_info = read_lens_prescription(camera_description_file)
       fov = -1
     } else {
       warning(

@@ -1,0 +1,6 @@
+# Original rayrender soft-focus meniscus study. Single crown-glass element
+# with a front stop. Scaled to 100 mm and opened to a paraxial f/3.5.
+# Radius (mm), axial thickness (mm), index after surface, clear diameter (mm).
+     0.000000     13.307754  0.000000     28.571429
+  -110.556728      5.630204  1.516800     45.041630
+   -35.828569    101.735134  1.000000     45.041630

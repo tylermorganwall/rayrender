@@ -213,8 +213,66 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// fit_polynomial_lens_rcpp
+Rcpp::NumericMatrix fit_polynomial_lens_rcpp(Rcpp::NumericMatrix prescription, double film_size, double focus_distance);
+RcppExport SEXP _rayrender_fit_polynomial_lens_rcpp(SEXP prescriptionSEXP, SEXP film_sizeSEXP, SEXP focus_distanceSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type prescription(prescriptionSEXP);
+    Rcpp::traits::input_parameter< double >::type film_size(film_sizeSEXP);
+    Rcpp::traits::input_parameter< double >::type focus_distance(focus_distanceSEXP);
+    rcpp_result_gen = Rcpp::wrap(fit_polynomial_lens_rcpp(prescription, film_size, focus_distance));
+    return rcpp_result_gen;
+END_RCPP
+}
+// compare_polynomial_lens_rcpp
+Rcpp::NumericVector compare_polynomial_lens_rcpp(Rcpp::NumericMatrix prescription, double film_size, double focus_distance, double aperture, double scale, int samples, bool time_reference);
+RcppExport SEXP _rayrender_compare_polynomial_lens_rcpp(SEXP prescriptionSEXP, SEXP film_sizeSEXP, SEXP focus_distanceSEXP, SEXP apertureSEXP, SEXP scaleSEXP, SEXP samplesSEXP, SEXP time_referenceSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type prescription(prescriptionSEXP);
+    Rcpp::traits::input_parameter< double >::type film_size(film_sizeSEXP);
+    Rcpp::traits::input_parameter< double >::type focus_distance(focus_distanceSEXP);
+    Rcpp::traits::input_parameter< double >::type aperture(apertureSEXP);
+    Rcpp::traits::input_parameter< double >::type scale(scaleSEXP);
+    Rcpp::traits::input_parameter< int >::type samples(samplesSEXP);
+    Rcpp::traits::input_parameter< bool >::type time_reference(time_referenceSEXP);
+    rcpp_result_gen = Rcpp::wrap(compare_polynomial_lens_rcpp(prescription, film_size, focus_distance, aperture, scale, samples, time_reference));
+    return rcpp_result_gen;
+END_RCPP
+}
+// fit_ghost_optics_rcpp
+Rcpp::List fit_ghost_optics_rcpp(Rcpp::NumericMatrix glass, int axis, Rcpp::NumericVector coating_nm);
+RcppExport SEXP _rayrender_fit_ghost_optics_rcpp(SEXP glassSEXP, SEXP axisSEXP, SEXP coating_nmSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type glass(glassSEXP);
+    Rcpp::traits::input_parameter< int >::type axis(axisSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type coating_nm(coating_nmSEXP);
+    rcpp_result_gen = Rcpp::wrap(fit_ghost_optics_rcpp(glass, axis, coating_nm));
+    return rcpp_result_gen;
+END_RCPP
+}
+// ghost_transfers_rcpp
+Rcpp::NumericMatrix ghost_transfers_rcpp(Rcpp::NumericMatrix glass, Rcpp::List spec, Rcpp::NumericMatrix rays, int pair, double iris);
+RcppExport SEXP _rayrender_ghost_transfers_rcpp(SEXP glassSEXP, SEXP specSEXP, SEXP raysSEXP, SEXP pairSEXP, SEXP irisSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type glass(glassSEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type spec(specSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type rays(raysSEXP);
+    Rcpp::traits::input_parameter< int >::type pair(pairSEXP);
+    Rcpp::traits::input_parameter< double >::type iris(irisSEXP);
+    rcpp_result_gen = Rcpp::wrap(ghost_transfers_rcpp(glass, spec, rays, pair, iris));
+    return rcpp_result_gen;
+END_RCPP
+}
 // render_animation_rcpp
-List render_animation_rcpp(List scene, List camera_info, List scene_info, List render_info, List camera_movement, int start_frame, int end_frame, CharacterVector filenames, Function post_process_frame, CharacterVector tonemap, bool bloom, bool write_image, bool transparent_background);
+List render_animation_rcpp(List scene, List camera_info, List scene_info, List render_info, List camera_movement, int start_frame, int end_frame, CharacterVector filenames, Function post_process_frame, CharacterVector tonemap, Rcpp::RObject bloom, bool write_image, bool transparent_background);
 RcppExport SEXP _rayrender_render_animation_rcpp(SEXP sceneSEXP, SEXP camera_infoSEXP, SEXP scene_infoSEXP, SEXP render_infoSEXP, SEXP camera_movementSEXP, SEXP start_frameSEXP, SEXP end_frameSEXP, SEXP filenamesSEXP, SEXP post_process_frameSEXP, SEXP tonemapSEXP, SEXP bloomSEXP, SEXP write_imageSEXP, SEXP transparent_backgroundSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
@@ -229,7 +287,7 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< CharacterVector >::type filenames(filenamesSEXP);
     Rcpp::traits::input_parameter< Function >::type post_process_frame(post_process_frameSEXP);
     Rcpp::traits::input_parameter< CharacterVector >::type tonemap(tonemapSEXP);
-    Rcpp::traits::input_parameter< bool >::type bloom(bloomSEXP);
+    Rcpp::traits::input_parameter< Rcpp::RObject >::type bloom(bloomSEXP);
     Rcpp::traits::input_parameter< bool >::type write_image(write_imageSEXP);
     Rcpp::traits::input_parameter< bool >::type transparent_background(transparent_backgroundSEXP);
     rcpp_result_gen = Rcpp::wrap(render_animation_rcpp(scene, camera_info, scene_info, render_info, camera_movement, start_frame, end_frame, filenames, post_process_frame, tonemap, bloom, write_image, transparent_background));
@@ -305,6 +363,10 @@ static const R_CallMethodDef CallEntries[] = {
     {"_rayrender_animation_model_surface", (DL_FUNC) &_rayrender_animation_model_surface, 3},
     {"_rayrender_animation_model_clips", (DL_FUNC) &_rayrender_animation_model_clips, 1},
     {"_rayrender_pbrt_lex_cpp", (DL_FUNC) &_rayrender_pbrt_lex_cpp, 2},
+    {"_rayrender_fit_polynomial_lens_rcpp", (DL_FUNC) &_rayrender_fit_polynomial_lens_rcpp, 3},
+    {"_rayrender_compare_polynomial_lens_rcpp", (DL_FUNC) &_rayrender_compare_polynomial_lens_rcpp, 7},
+    {"_rayrender_fit_ghost_optics_rcpp", (DL_FUNC) &_rayrender_fit_ghost_optics_rcpp, 3},
+    {"_rayrender_ghost_transfers_rcpp", (DL_FUNC) &_rayrender_ghost_transfers_rcpp, 5},
     {"_rayrender_render_animation_rcpp", (DL_FUNC) &_rayrender_render_animation_rcpp, 13},
     {"_rayrender_render_scene_rcpp", (DL_FUNC) &_rayrender_render_scene_rcpp, 4},
     {"_rayrender_usd_inspect_native", (DL_FUNC) &_rayrender_usd_inspect_native, 3},

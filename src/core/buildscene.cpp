@@ -503,7 +503,7 @@ build_scene(List &scene, IntegerVector &shape, Float shutteropen, Float shutterc
     bool has_medium = SingleShape.containsElementNamed("medium") && !Rf_isNull(SingleShape["medium"]);
     if (has_medium && !volume_scene)
       Rcpp::stop("Medium descriptions require integrator_type = \"nee\".");
-    Float importance_sample = as<bool>(SingleMaterial["implicit_sample"]);
+    bool importance_sample = as<bool>(SingleMaterial["implicit_sample"]);
 
     IntegerVector material_id_vec = as<IntegerVector>(SingleShape["material_id"]);
     bool is_shared_mat = !Rcpp::IntegerVector::is_na(material_id_vec(0));
@@ -692,8 +692,22 @@ build_scene(List &scene, IntegerVector &shape, Float shutteropen, Float shutterc
           register_boundary = true;
         }
       }
-      if (is_animated)
-        object = std::make_shared<AnimatedHitable>(object, Animate);
+      if (is_animated) {
+        auto animated = std::make_shared<AnimatedHitable>(object, Animate);
+        auto &lights = imp_sample_objects.objects;
+        if (lights.size() > lights_before_shape) {
+          // Mesh loaders register emissive triangles in mesh coordinates. Both
+          // direct samples and BSDF hits must use this same animated placement.
+          if (!importance_sample) {
+            auto faces = std::make_shared<hitable_list>();
+            faces->objects.assign(lights.begin() + lights_before_shape, lights.end());
+            animated->sampling_primitive = faces;
+          }
+          lights.resize(lights_before_shape);
+          importance_sample = true;
+        }
+        object = animated;
+      }
       if (register_boundary)
         volume_scene->boundaries.add(object);
       return object;

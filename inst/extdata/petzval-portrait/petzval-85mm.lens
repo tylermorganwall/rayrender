@@ -1,0 +1,17 @@
+# Petzval portrait objective, scaled to 85 mm, approximately f/3.4 wide open.
+# Source: M. von Rohr, Theorie und Geschichte des photographischen Objektivs,
+# p. 250, Fig. 100. https://www.e-rara.ch/download/pdf/4637944.pdf#page=6
+# Radii and axial distances are 0.85 times the published 100 mm design.
+# The stop and glass clear diameters are modeled. A 19.7 mm stop gives a
+# paraxial entrance pupil of about 25 mm. Use aperture = 19.7 for full opening.
+# Surface order is scene to film. The last spacing is the infinity back focus;
+# rayrender adjusts it for the requested focus distance.
+# radius_mm    thickness_mm    index_after    clear_diameter_mm
+  44.965         4.930          1.517            26.5
+ -35.190         1.275          1.575            26.5
+ 370.770        19.805          1.000            26.5
+   0.000        19.805          0.000            19.7
+  89.080         1.870          1.575            25.0
+  31.280         0.595          1.000            25.0
+  38.675         3.060          1.517            25.0
+-127.075        49.790          1.000            25.0

@@ -1,0 +1,33 @@
+lens,design,focal_length,film_size,aperture,file,model,family,look,reference
+fisheye,Fisheye,10,22,6.08,fisheye.10mm.txt,spherical glass,Prescription,,
+wide,Wide angle,22,22,8.756,wide.22mm.txt,spherical glass,Prescription,,
+triplet,Cooke triplet,40,32,7.697380,lenses/triplet.lens,spherical glass,Prescription,,
+50mm,Double Gauss,50,22,17.1,dgauss.50mm.txt,spherical glass,Prescription,,
+zoom,Three-group zoom,51.87,43.3,13.8,lenses/zoom.lens,spherical glass,Prescription,,
+fast-normal,Five-element fast normal,58,43.3,21.180561,lenses/fast-normal.lens,spherical glass,Prescription,,
+tessar,Tessar type,75,43.3,23.078438,lenses/tessar.lens,spherical glass,Prescription,,
+petzval,Petzval portrait,85,55,19.7,petzval-portrait/petzval-85mm.lens,spherical glass,Prescription,,
+meniscus,Soft-focus meniscus,100,55,28.571429,lenses/meniscus.lens,spherical glass,Prescription,,
+telephoto,Telephoto,250,22,40.5,telephoto.250mm.txt,spherical glass,Prescription,,
+split-petzval,Split-field Petzval,85,55,19.7,lenses/petzval-split.rrlens,fitted glass,Split field,A +0.21 D half-lens keeps a near subject on the right sharp while the left stays focused farther away.,https://tiffen.com/products/138mm-split-field-diopter
+round-85,Round portrait,85,43.3,47.22222222222222,lenses/pupils/round-85.pupil,analytic pupil,Pupil,Uniform circular highlights across the frame.,https://lenspire.zeiss.com/photo/en/article/tips-and-tricks-in-macro-photography-part-1/
+cat-eye-85,Cat's eye,85,43.3,47.22222222222222,lenses/pupils/cat-eye-85.pupil,analytic pupil,Pupil,Round center highlights taper into clipped crescents at the edges.,https://lenspire.zeiss.com/photo/app/uploads/2022/02/technical-article-depth-of-field-and-bokeh.pdf
+biotar-swirl-58,Biotar-style swirl,58,43.3,29.0,lenses/pupils/biotar-swirl-58.pupil,analytic pupil,Swirl,Round central highlights turn gently around the outer field.,https://www.zeiss.com/photonics-and-optics/us/photography/mobile-imaging/rd-competencies.html
+projector-swirl-75,Cinema projector swirl,75,43.3,39.473684210526315,lenses/pupils/projector-swirl-75.pupil,analytic pupil,Swirl,Thin tangential highlights curl around a sharp central subject.,https://petapixel.com/2019/08/21/this-rare-75mm-f-1-9-cinema-projector-lens-is-the-king-of-swirly-bokeh/
+petzval-vortex-85,Petzval-style vortex,85,43.3,38.63636363636363,lenses/pupils/petzval-vortex-85.pupil,analytic pupil,Swirl,Strong field curvature and peripheral pupil clipping reinforce the swirl.,https://lensbaby.com/pages/swirl
+anamorphic-133,Anamorphic 1.33x,50,43.3,25.0,lenses/pupils/anamorphic-133.pupil,analytic pupil,Anamorphic,Desqueezed wide field with upright oval highlights.,https://store.sirui.com/blogs/guides/1-33x-vs-1-6x-vs-1-8x-anamorphic-lens-squeeze-factor
+anamorphic-160,Anamorphic 1.6x,50,43.3,25.0,lenses/pupils/anamorphic-160.pupil,analytic pupil,Anamorphic,Desqueezed wide field with upright oval highlights.,https://store.sirui.com/blogs/guides/1-33x-vs-1-6x-vs-1-8x-anamorphic-lens-squeeze-factor
+anamorphic-2x,Anamorphic 2x,75,43.3,37.5,lenses/pupils/anamorphic-2x.pupil,analytic pupil,Anamorphic,Desqueezed wide field with upright oval highlights.,https://store.sirui.com/blogs/guides/1-33x-vs-1-6x-vs-1-8x-anamorphic-lens-squeeze-factor
+tilt-shift-45,Tilt and rise,45,43.3,16.071428571428573,lenses/pupils/tilt-shift-45.pupil,analytic pupil,Movement,Vertical lens tilt and rise give an inclined plane of sharp focus.,https://www.nikonusa.com/learn-and-explore/c/tips-and-techniques/the-pc-lens-advantage-what-you-see-is-what-youll-get
+swing-90,Portrait swing,90,43.3,32.142857142857146,lenses/pupils/swing-90.pupil,analytic pupil,Movement,Horizontal swing rotates the focused slice across the subject.,https://www.nikonusa.com/learn-and-explore/c/tips-and-techniques/the-pc-lens-advantage-what-you-see-is-what-youll-get
+sweet-spot-50,Curved focus,50,43.3,25.0,lenses/pupils/sweet-spot-50.pupil,analytic pupil,Aberration,A sharp center gives way to rapidly increasing field blur.,https://lensbaby.com/pages/find-your-effect
+soft-focus-85,Soft portrait,85,43.3,42.5,lenses/pupils/soft-focus-85.pupil,analytic pupil,Aberration,Marginal rays spread a luminous halo around a sharper core.,https://lensbaby.com/pages/find-your-effect
+bubble-triplet-100,Soap bubble,100,43.3,35.714285714285715,lenses/pupils/bubble-triplet-100.pupil,analytic pupil,Aberration,Background highlights have a bright rim and a luminous interior.,https://www.meyer-optik-goerlitz.com/en/lenses/trioplan-100-f2.8-ii
+reflex-250,Mirror reflex,250,43.3,44.642857142857146,lenses/pupils/reflex-250.pupil,analytic pupil,Pupil,A central obstruction cuts a dark hole in defocused highlights.,https://www.sony.com/articleimage/servlet/servlet.FileDownload?file=0155F000007IGCAQA4
+smooth-focus-100,Apodized portrait,100,43.3,50.0,lenses/pupils/smooth-focus-100.pupil,analytic pupil,Pupil,Transmission rolls off toward the pupil rim for feathered highlights.,https://www.sony.com/electronics/support/lenses-e-mount-lenses/sel18200/articles/00347982
+triangle-50,Triangular iris,50,43.3,25.0,lenses/pupils/triangle-50.pupil,analytic pupil,Aperture plate,Triangular iris outlines appear in defocused lights.,https://lenspire.zeiss.com/photo/en/article/tips-and-tricks-in-macro-photography-part-1/
+hexagon-50,Six-blade iris,50,43.3,25.0,lenses/pupils/hexagon-50.pupil,analytic pupil,Aperture plate,Six-blade iris outlines appear in defocused lights.,https://lenspire.zeiss.com/photo/en/article/tips-and-tricks-in-macro-photography-part-1/
+diamond-50,Diamond plate,50,43.3,25.0,lenses/pupils/diamond-50.pupil,analytic pupil,Aperture plate,Diamond plate outlines appear in defocused lights.,https://lensbaby.com/blogs/creative-photography/creative-apertures
+star-80,Five-point star,80,43.3,40.0,lenses/pupils/star-80.pupil,analytic pupil,Aperture plate,Five-point star outlines appear in defocused lights.,https://lensbaby.com/blogs/creative-photography/creative-apertures
+heart-80,Heart plate,80,43.3,40.0,lenses/pupils/heart-80.pupil,analytic pupil,Aperture plate,Heart plate outlines appear in defocused lights.,https://lensbaby.com/blogs/creative-photography/creative-apertures
+sieve-90,Perforated portrait,90,43.3,39.130434782608695,lenses/pupils/sieve-90.pupil,analytic pupil,Aperture plate,A central disc is surrounded by eight satellite highlights.,https://kameramuseum.de/objekte/rodenstock-imagon-weichzeichner/

@@ -55,8 +55,8 @@ projections. If this value is `360`, a 360 degree environment image will be rend
 vector and the `sample_method` is `stratified`, this will control the number of strata in each dimension.
 The total number of samples in this case will be the product of the two numbers.}
 
-\item{camera_description_file}{Default `NA`. Filename of a camera description file for rendering with
-a realistic camera. Several camera files are built-in: `"50mm"`,`"wide"`,`"fisheye"`, and `"telephoto"`.}
+\item{camera_description_file}{Default `NA`. A photographic lens ID from \code{\link{camera_lenses_available}},
+a lens description file or a saved \code{\link{camera_lens}} profile.}
 
 \item{camera_scale}{Default `1`. Amount to scale the camera up or down in size. Use this rather than scaling a
 scene.}

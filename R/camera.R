@@ -18,7 +18,9 @@
 #' Press Shift-L in the preview window to toggle the current path between open and closed.
 #' @param name Default `"camera"`. Camera name.
 #' @param filename Default `NA_character_`. Optional output filename or animation filename pattern.
-#' @param camera_description_file Default `NA`. Filename of a realistic camera description file.
+#' @param camera_description_file Default `NA`. A photographic lens ID from \code{\link{camera_lenses_available}},
+#' a lens description file, or a profile from \code{\link{camera_lens}}
+#' (including optional reflections).
 #' @param camera_scale Default `1`. Amount to scale a realistic camera.
 #' @param iso Default `100`. Camera exposure.
 #' @param film_size Default `22`. Film size in millimeters for realistic cameras.

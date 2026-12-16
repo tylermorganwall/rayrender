@@ -455,11 +455,7 @@ get_light = function(scene, name) {
 #'       y = p[2],
 #'       z = p[3],
 #'       radius = .13,
-#'       material = light(
-#'         color = lamp$color,
-#'         intensity = 1,
-#'         importance_sample = FALSE
-#'       )
+#'       material = light(color = lamp$color, intensity = 1)
 #'     )) |>
 #'     add_object(cylinder(
 #'       x = p[1],

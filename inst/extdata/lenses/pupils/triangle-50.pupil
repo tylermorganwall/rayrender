@@ -1,0 +1,4 @@
+# Triangular iris | rayrender analytic pupil
+focal_length 50
+f_number 2
+shape 3

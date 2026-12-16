@@ -1,4 +1,6 @@
 #include "core/wavefront.h"
+#include "polynomial_lens_rcpp.h"
+#include "core/ghost_optics.h"
 #include "animation_rcpp.h"
 #include "core/wavefront_report.h"
 #include "core/animation_report.h"
@@ -83,6 +85,7 @@ std::unique_ptr<RayCamera> make_animation_camera(
     Float shutteropen,
     Float shutterclose,
     NumericMatrix realCameraInfo,
+    std::shared_ptr<const PolynomialLens> polynomial,
     Float film_size,
     Float camera_scale,
     Float iso,
@@ -111,7 +114,7 @@ std::unique_ptr<RayCamera> make_animation_camera(
     cam = std::unique_ptr<RayCamera>(new RealisticCamera(CamTr, shutteropen, shutterclose,
                                                          aperture, nx, ny, focus_distance, false,
                                                          lensData, film_size, camera_scale, iso,
-                                                         camera_up, CamTransform, lookat));
+                                                         camera_up, CamTransform, lookat, polynomial));
   } else if(fov == 0) {
     cam = std::unique_ptr<RayCamera>(new ortho_camera(lookfrom, lookat, camera_up,
                                                       orthox, orthoy,
@@ -249,7 +252,7 @@ List render_animation_rcpp(List scene, List camera_info, List scene_info, List r
                            int start_frame, int end_frame,
                            CharacterVector filenames, Function post_process_frame, 
 						   CharacterVector tonemap,
-                           bool bloom, bool write_image, bool transparent_background) {
+                           Rcpp::RObject bloom, bool write_image, bool transparent_background) {
   //Unpack scene info
   IntegerVector shape = as<IntegerVector>(scene_info["shape"]);
   
@@ -597,6 +600,10 @@ List render_animation_rcpp(List scene, List camera_info, List scene_info, List r
   const auto text_overlays = parse_preview_text_overlays(render_info);
   const auto line_overlays = parse_preview_line_overlays(render_info);
   auto attach_frame_overlays = [&](List image, RayCamera* frame_camera) {
+    if (debug_channel == 0)
+      GhostOptics::Render(frame_camera, image, *worldbvh,
+                          imp_sample_objects.volume_scene ? &imp_sample_objects.volume_scene->point_lights : nullptr,
+                          hasbackground ? static_cast<InfiniteAreaLight*>(background_sphere.get())->light.get() : nullptr);
     // Overlay visibility must not change the renderer's sampling sequence.
     random_gen overlay_rng(0);
     if (!text_overlays.empty()) {
@@ -612,6 +619,7 @@ List render_animation_rcpp(List scene, List camera_info, List scene_info, List r
   // All frames in this native batch share the lens descriptor and film setup.
   // Reuse the most recently initialized optics when only rigid pose/time changes.
   // Variable-optics snapshots still construct their exact lens configuration.
+  const auto polynomial = ReadPolynomialLens(realCameraInfo);
   std::unique_ptr<RealisticCamera> physical_optics;
   auto make_frame_camera = [&](int frame) -> std::unique_ptr<RayCamera> {
     point3f position(cam_x(frame),cam_y(frame),cam_z(frame));
@@ -627,7 +635,7 @@ List render_animation_rcpp(List scene, List camera_info, List scene_info, List r
     }
     auto result=make_animation_camera(position,target,up,cam_fov(frame),cam_aperture(frame),
       cam_focal(frame),cam_orthox(frame),cam_orthoy(frame),nx,ny,shutteropen,shutterclose,
-      realCameraInfo,film_size,camera_scale,iso,shutter_speed,camera_flip_x,transformCache);
+      realCameraInfo,polynomial,film_size,camera_scale,iso,shutter_speed,camera_flip_x,transformCache);
     if (explicit_time)
       if (auto *physical=dynamic_cast<RealisticCamera *>(result.get()))
         physical_optics=std::make_unique<RealisticCamera>(*physical);

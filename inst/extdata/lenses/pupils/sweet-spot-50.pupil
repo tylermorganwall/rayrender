@@ -1,0 +1,4 @@
+# Curved focus | rayrender analytic pupil
+focal_length 50
+f_number 2
+curvature 0.15

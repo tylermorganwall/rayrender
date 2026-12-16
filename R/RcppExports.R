@@ -73,6 +73,22 @@ pbrt_lex_cpp <- function(filename, source = "") {
     .Call(`_rayrender_pbrt_lex_cpp`, filename, source)
 }
 
+fit_polynomial_lens_rcpp <- function(prescription, film_size, focus_distance) {
+    .Call(`_rayrender_fit_polynomial_lens_rcpp`, prescription, film_size, focus_distance)
+}
+
+compare_polynomial_lens_rcpp <- function(prescription, film_size, focus_distance, aperture, scale, samples, time_reference = FALSE) {
+    .Call(`_rayrender_compare_polynomial_lens_rcpp`, prescription, film_size, focus_distance, aperture, scale, samples, time_reference)
+}
+
+fit_ghost_optics_rcpp <- function(glass, axis, coating_nm) {
+    .Call(`_rayrender_fit_ghost_optics_rcpp`, glass, axis, coating_nm)
+}
+
+ghost_transfers_rcpp <- function(glass, spec, rays, pair, iris) {
+    .Call(`_rayrender_ghost_transfers_rcpp`, glass, spec, rays, pair, iris)
+}
+
 render_animation_rcpp <- function(scene, camera_info, scene_info, render_info, camera_movement, start_frame, end_frame, filenames, post_process_frame, tonemap, bloom, write_image, transparent_background) {
     .Call(`_rayrender_render_animation_rcpp`, scene, camera_info, scene_info, render_info, camera_movement, start_frame, end_frame, filenames, post_process_frame, tonemap, bloom, write_image, transparent_background)
 }

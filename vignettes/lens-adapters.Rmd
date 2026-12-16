@@ -1,0 +1,560 @@
+---
+title: "Polynomial lenses and front attachments"
+author: "rayrender"
+output:
+  rmarkdown::html_vignette:
+    toc: true
+    fig_caption: true
+vignette: >
+  %\VignetteIndexEntry{Polynomial lenses and front attachments}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+<style>
+body {max-width: 1050px;}
+.optics-pair {margin: 1rem 0 1.6rem;}
+.optics-views {display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 0.75rem; align-items: center;}
+.optics-views img {display: block; width: 100%; height: auto; margin: 0;}
+.optics-pair figcaption {font-size: .95em; line-height: 1.45; margin-top: .4rem;}
+img {box-sizing: border-box; max-width: 100%; height: auto;}
+div.figure img, figure img {margin: 0;}
+#TOC {box-sizing: border-box; max-width: calc(100% - 10px);}
+pre {overflow-x: auto;}
+.optics-index {margin: 1rem 0;}
+.optics-index summary {cursor: pointer; font-weight: 650; padding: .55rem 0; border-bottom: 1px solid #a8b7ae;}
+#mounted-ghost-view .optics-views {margin-top: .6rem;}
+#mounted-ghost-view [hidden] {display: none;}
+@media (max-width: 620px) {
+  .optics-views {grid-template-columns: minmax(0,1fr); gap: .3rem;}
+  table {width: 100%; table-layout: fixed; overflow-wrap: anywhere;}
+}
+</style>
+
+A camera profile describes how a sample on the film becomes a ray into the scene.
+Choose a lens with `camera_lenses_available()` or open the
+[illustrated lens catalog](#lens-catalog) for a portrait and schematic of each
+objective. Use `camera_lens()` to save a profile. Type `lens_` in R to find the
+settings constructors and `lens_adapter_` to see all ten front attachments.
+
+# What does `camera_lens()` represent?
+
+![The primary path from film through the fitted objective and optional attachment, and a separate two-reflection path from a light to the sensor.](figures/lens-schematics/interface.svg)
+
+For a glass objective, the renderer chooses a **film point** and a **point on the
+rear vertex plane**. Those two points define an incoming camera ray. The saved
+profile contains the surface prescription and local quadratic fits trained by
+tracing rays through it. A fit predicts where the ray exits, its direction there,
+and where it crosses the iris. A ray outside a calibrated region or close to an
+aperture boundary goes through the surface tracer. The front attachment then
+acts on the outgoing ray. Lens spacings and ray bends in the overview are illustrative.
+
+With `ghosts = TRUE`, a separate pass starts at a scene light, reflects at two
+surfaces, and lands on the film. Its fits belong to individual reflecting pairs.
+An analytic pupil profile uses the same camera interface and samples its defined
+opening and ray directions directly.
+
+# Mount, swap, and remove an attachment
+
+```{r setup, message=FALSE}
+library(rayrender)
+base = camera_lens("petzval", film_size = 55, focal_distance = 2.88)
+split = camera_lens(base, adapter = lens_adapter_split(power = 0.21))
+wide = camera_lens(split, adapter = lens_adapter_afocal(0.7))
+bare = camera_lens(wide, adapter = NULL)
+```
+
+```{r plate-helpers, include=FALSE}
+diagram_path = function(id) {
+  name = if (id %in% c("far", "near")) {
+    "lens-petzval"
+  } else {
+    paste0("adapter-", id)
+  }
+  file.path("figures/lens-schematics", paste0(name, ".png"))
+}
+adapter_alt = c(
+  far = "Axial section of the bare four-element Petzval with its central iris.",
+  near = "Axial section of the same bare four-element Petzval used for near focus.",
+  closeup = "The full field is powered. Rays bend toward the centre.",
+  split = "The area to the right of the cut at x = -12 mm is powered.",
+  strip = "A powered 35 mm band with a normal 25 degrees above horizontal.",
+  halo = "A powered outer region surrounds a clear 35 mm circular hole.",
+  cylinder = "A double arrow marks the powered meridian at 45 degrees.",
+  wide = "At the converter, camera ray heights scale by 0.7 and slopes divide by 0.7.",
+  tele = "At the converter, camera ray heights scale by 1.4 and slopes divide by 1.4.",
+  horizontal = "A horizontal power arrow and the x–z section through two cylindrical elements.",
+  vertical = "A vertical power arrow and the y–z section through the rotated cylindrical elements.",
+  biprism = "Two sectors with opposing horizontal deflections.",
+  triprism = "Three sectors with inward deflections spaced 120 degrees apart.",
+  five = "Five sectors with inward deflections spaced 72 degrees apart.",
+  singlet = "Circular front face and a section showing one curved face and one flat face.",
+  window = "Circular front face and a section through two parallel faces 8 mm apart.",
+  glass_prism = "Three glass entrance facets and an axial section with a flat rear face."
+)
+paired_plate = function(photo, diagram, caption, photo_alt, diagram_alt, id) {
+  figure = xml2::xml_new_root(
+    "figure",
+    class = "optics-pair",
+    `data-optic` = id
+  )
+  views = xml2::xml_add_child(figure, "div", class = "optics-views")
+  xml2::xml_add_child(
+    views,
+    "img",
+    src = knitr::image_uri(photo),
+    alt = photo_alt
+  )
+  xml2::xml_add_child(
+    views,
+    "img",
+    src = knitr::image_uri(diagram),
+    alt = diagram_alt
+  )
+  xml2::xml_add_child(figure, "figcaption", caption)
+  cat(as.character(xml2::xml_root(figure), options = "no_declaration"), "\n")
+}
+adapter_plate = function(id, caption, gallery = "lens-adapters", state = "") {
+  paired_plate(
+    file.path("figures", gallery, paste0(id, state, ".jpg")),
+    diagram_path(id),
+    caption,
+    paste("Petzval portrait.", caption),
+    adapter_alt[[id]],
+    id
+  )
+}
+```
+
+Each call returns a self-contained `.rrlens` path. Pass it to
+`camera_description_file` in `render_scene()` or `render_animation()`.
+Supply `filename` to keep a profile across sessions. A profile holds one front
+attachment. Supplying another replaces it, omitting `adapter` keeps the
+current attachment, and explicitly passing `NULL` removes it. These changes
+reuse the base objective's primary fit. Setting `focal_length` to a new value
+recalibrates a glass objective.
+
+| Control | What it sets in the diagram |
+|---|---|
+| `lens`, `focal_length` | The objective prescription and its effective focal length in mm. |
+| `film_size` | The film diagonal in mm for calibration. New catalog lenses use the diagonal in `camera_lenses_available()`. Set the actual diagonal again at render time. |
+| `focal_distance` | The focus distance in metres. At render time the camera changes film-to-lens spacing. |
+| `aperture` in `render_scene()` | The diameter of the iris opening in mm. |
+| `pupil` | The opening, ray directions and transmission of an analytic lens. |
+| `adapter` | One attachment in front of the objective. |
+| `ghosts` | The optional reflected-light pass for a glass lens. |
+
+## Customize a pupil
+
+An analytic lens lets you design the opening directly. Start with a round
+85 mm lens and change two settings. The heart shape is easiest to see near
+the center. The swirl stretches the highlights tangentially toward the edges.
+
+```{r pupil-usage}
+heart = camera_lens("round-85",
+  pupil = lens_pupil(shape = "heart", swirl = 8),
+  adapter = lens_adapter_split(power = 0.5)
+)
+polygon = camera_lens(heart, pupil = lens_pupil(shape = 7))
+```
+
+The second call changes the opening to a seven-sided polygon. It keeps the
+swirl and the split attachment. Use `?lens_pupil` for the shape names and
+controls for tilt, shift, squeeze, aberrations and transmission. A glass lens
+such as `"petzval"` takes its pupil from the optical prescription. For a
+Petzval-style analytic model, choose `"petzval-vortex-85"`.
+
+# Where does the focus go?
+
+Here the main lens is focused at **5.33 m** on the lights behind the figure.
+In the diagrams, green marks the powered part of an ideal diopter across an 80 mm
+window in its plane. The arrows show the direction of the bend or the powered
+meridian. A diopter adds optical power to the rays that pass through its glass.
+Start with `power = 1 / near - 1 / far`, measuring both distances in metres
+from the attachment. Tune the result at the working aperture. Near a cut edge,
+different rays from the same pixel can pass through both zones.
+
+```{r paired-focus, echo=FALSE, results='asis'}
+adapter_plate(
+  "far",
+  "Bare lens. The front strand is sharp enough to distinguish individual bulbs."
+)
+adapter_plate(
+  "closeup",
+  "Full close-up, +0.21 D. The face comes into focus and the strand opens into large highlights."
+)
+adapter_plate(
+  "split",
+  "Split field, +0.21 D. The covered right side favors the face. The left retains the distant focus."
+)
+adapter_plate(
+  "strip",
+  "Strip, 35 mm wide. The powered band crosses the frame at an angle. The areas on either side retain the original focus."
+)
+adapter_plate(
+  "halo",
+  "Clear-center diopter, 35 mm hole. Look for the rings around the bright cores of the bulbs behind the raised hand."
+)
+adapter_plate(
+  "cylinder",
+  "Cylinder, +0.6 D at 45 degrees. The highlights stretch as the two meridians come to focus at different distances."
+)
+```
+
+```{r focus-recipes}
+close = lens_adapter_closeup(0.21)
+half = lens_adapter_split(0.21, offset = -12, distance = 200)
+band = lens_adapter_strip(0.21, width = 35, angle = 25, distance = 175)
+ring = lens_adapter_halo(0.35, diameter = 35, distance = 140)
+cylinder_glass = lens_adapter_cylinder(0.6, angle = 45)
+```
+
+`width` is the full strip width. `diameter` measures the **clear hole**, so
+enlarging it reduces the powered area. `distance` is the clearance ahead of the
+objective in millimetres. Increasing it changes the part of the attachment
+sampled by off-axis rays. For the cylinder, `angle` identifies the direction of
+optical power. At zero degrees it acts horizontally. For a strip, the angle
+sets the direction perpendicular to its cut edges.
+
+# Change the framing from one camera position
+
+For this group and the prisms below, the main focus is **2.88 m**. Compare the
+hand, shoulder and rows of lights against this second bare reference. The
+equal-sensor comparison keeps the same 55 mm diagonal and 3:2 output for
+every frame.
+
+```{r paired-converters, echo=FALSE, results='asis'}
+adapter_plate(
+  "near",
+  "Bare lens at 2.88 m. Use the hand and shoulder as framing landmarks."
+)
+adapter_plate(
+  "wide",
+  "0.7× wide converter. More of the grove fits into the frame."
+)
+adapter_plate(
+  "tele",
+  "1.4× tele converter. The figure occupies more of the same frame."
+)
+adapter_plate(
+  "horizontal",
+  "Horizontal 1.5× squeeze with the rendered image desqueezed."
+)
+adapter_plate(
+  "vertical",
+  "Vertical 1.5× squeeze. Rotating the converter changes the field coverage and the shapes of the defocused bulbs."
+)
+```
+
+```{r field-recipes}
+wide = camera_lens(base, adapter = lens_adapter_afocal(0.7))
+tele = camera_lens(base, adapter = lens_adapter_afocal(1.4))
+vertical = camera_lens(base, adapter = lens_adapter_anamorphic("vertical"))
+```
+
+The wide/tele model is afocal and idealized. At the attachment plane the
+film-to-scene ray height is multiplied by the magnification and its slope is
+divided by it. It changes framing and pupil size together. Finite-distance
+focus can shift, as it does in this fixed-focus comparison. The anamorphic
+attachment instead traces a specific four-surface cylindrical converter. Its
+squeeze is fixed at 1.5×, with square-pixel desqueeze already applied.
+
+# Repeat the subject with prism facets
+
+Each facet occupies a different sector of the opening and redirects the rays
+crossing it. The lights and silhouette repeat together. Off axis, facets can
+receive different fractions of the pupil, so the copies can have different
+brightness. The bare 2.88 m frame above is the reference.
+
+```{r paired-prisms, echo=FALSE, results='asis'}
+adapter_plate(
+  "biprism",
+  "Two facets at 3 degrees. Look for the horizontal separation of the face and hand."
+)
+adapter_plate(
+  "triprism",
+  "Three facets at 4 degrees with 30 degrees of rotation. The repeats form a triangle."
+)
+adapter_plate(
+  "five",
+  "Five facets at 5 degrees. Larger separation spreads the repeated figure across the frame."
+)
+```
+
+```{r prism-recipes}
+pair = lens_adapter_prism(2, deviation = 3)
+triangle = lens_adapter_prism(3, deviation = 4, angle = 30)
+five = lens_adapter_prism(5, deviation = 5, angle = 18)
+```
+
+`deviation` sets the on-axis bend in degrees per facet. `angle` rotates the
+facet pattern. Each ray takes one path with unit transmission, so increasing
+the number of facets divides the pupil among more views.
+
+# Internal reflections and supported lenses
+
+| Attachment | Objectives supported for direct imaging | Reflecting surfaces with a glass objective |
+|---|---|---|
+| Bare lens | Glass or analytic pupil | The glass objective |
+| Full, split, strip, clear-center and cylindrical diopters | Glass or analytic pupil | The glass objective, after transmission through the diopter |
+| `lens_adapter_afocal()`, `lens_adapter_prism()` | Glass or analytic pupil | The glass objective, after transmission through the converter or prism |
+| `lens_adapter_anamorphic()` | Glass | Both groups, including pairs across the air gap |
+| `lens_adapter_glass()`, `lens_adapter_glass_prism()` | Glass | Both groups, including pairs across the air gap |
+
+An ideal prism redirects light before it reaches the objective. Its facets divide
+the entrance pupil, so each part of the objective sees a different incident
+direction. The objective's saved ghost fit can be reused after this transfer.
+An analytic pupil has no internal glass prescription and supports direct imaging only.
+
+Use a glass prescription when reflections from the attachment itself matter.
+`lens_adapter_glass()` describes a singlet using two signed surface radii, central
+thickness, diameter, refractive index and gap to the objective. Even a flat
+protective window adds reflecting surfaces. `lens_adapter_glass_prism()` uses a faceted
+front surface and a flat back. Coatings and Fresnel transmission weight the
+reflected pass. Direct rays use the renderer's usual camera transmission weighting.
+The prism's `face_angle` measures the physical tilt of
+the face. The ideal prism's `deviation` measures the deflection of a ray.
+
+```{r paired-glass, echo=FALSE, results='asis'}
+adapter_plate(
+  "singlet",
+  "Glass singlet. A 950 mm radius gives the front face a shallow curve. The rear face is flat.",
+  "attachment-ghosts",
+  "-on"
+)
+adapter_plate(
+  "window",
+  "Plane glass window. Both faces are flat and 8 mm apart. Either face can participate in a reflection.",
+  "attachment-ghosts",
+  "-on"
+)
+adapter_plate(
+  "glass_prism",
+  "Three-facet glass prism. The front faces tilt by 8 degrees and meet above a flat rear surface.",
+  "attachment-ghosts",
+  "-on"
+)
+```
+
+## Ghost settings
+
+Use `ghosts = TRUE` for the defaults on a new glass profile. Supply
+`lens_ghosts()` to change individual settings. On a saved profile, omitted
+settings keep their previous values. Run `?lens_ghosts` for the full reference.
+
+| Setting | Default | Effect |
+|---|---|---|
+| `samples` | `4096L` | Average pupil samples per light per frame. Increase this to reduce grain. |
+| `strength` | `1` | Multiplies reflected light. Zero hides the reflections and keeps the fit. |
+| `coating_nm` | `0` | Coating thickness in nanometres. Zero gives bare glass. Supply one value or one per prescription row, including attachment surfaces and iris rows. |
+| `method` | `"polynomial"` | Uses sparse fits with exact tracing near boundaries. Choose `"trace"` for surface tracing throughout. |
+
+```{r ghost-usage, eval=FALSE}
+# Hold the complete glass assembly fixed and switch the reflected pass on and off.
+prism = lens_adapter_glass_prism(facets = 3, face_angle = 8, angle = 30)
+reflections = camera_lens(base, adapter = prism, ghosts = TRUE)
+direct = camera_lens(reflections, ghosts = FALSE)
+
+# A singlet with a different curvature generates a different set of ghosts.
+singlet = camera_lens(base,
+  adapter = lens_adapter_glass(front_radius = 950),
+  ghosts = lens_ghosts(samples = 8192L, coating_nm = 95)
+)
+muted = camera_lens(singlet, ghosts = lens_ghosts(strength = 0))
+```
+
+The faceted glass prism always uses
+exact tracing because its surface normal jumps at each ridge. Each modeled
+ghost reflects twice at distinct sequential interfaces. Glass edges, facet-to-facet bounces on the
+entrance face, and higher-order paths are outside this model. Changing strength
+or sampling budget reuses a fit. Changing a physical prescription or coating
+recalibrates it.
+
+## Switch reflections on and off
+
+These 17 comparisons use two brighter bulbs on the front strand to make the
+ghost paths visible. Both exposures in each pair use the same lights, seed,
+and camera settings. The images use 192 camera samples per pixel and 2,048
+ghost samples per light on average, at unit strength and with bare glass.
+The off/on difference was checked in linear RGB before applying the same
+display curve to both images.
+Some broad reflections still show sampling grain at this budget. Increase
+`ghosts = lens_ghosts(samples = 8192L)` to put more samples into the reflections
+while keeping camera samples and exposure fixed.
+
+```{r compare-ghosts, echo=FALSE, results='asis'}
+directory = "figures/attachment-ghosts"
+pairs = utils::read.csv(file.path(directory, "linear-differences.csv"))
+initial = match("glass_prism", pairs$lens)
+cat(
+  '<div id="mounted-ghost-view"><label>Attachment <select aria-label="Attachment">'
+)
+for (i in seq_len(nrow(pairs))) {
+  cat(sprintf(
+    '<option value="%s"%s>%s</option>',
+    pairs$lens[i],
+    if (i == initial) " selected" else "",
+    pairs$label[i]
+  ))
+}
+cat(
+  '</select></label> &nbsp; <label><input type="checkbox" checked> Show ghosts</label><div class="optics-views"><div>'
+)
+for (i in seq_len(nrow(pairs))) {
+  for (state in c("off", "on")) {
+    uri = knitr::image_uri(file.path(
+      directory,
+      paste0(pairs$lens[i], "-", state, ".jpg")
+    ))
+    cat(sprintf(
+      '<img data-pair="%s" data-state="%s" alt="%s, ghosts %s" %s src="%s">',
+      pairs$lens[i],
+      state,
+      pairs$label[i],
+      state,
+      if (i == initial && state == "on") "" else "hidden",
+      uri
+    ))
+  }
+}
+cat('</div><div>')
+for (i in seq_len(nrow(pairs))) {
+  cat(sprintf(
+    '<img data-pair="%s" alt="%s" %s src="%s">',
+    pairs$lens[i],
+    adapter_alt[[pairs$lens[i]]],
+    if (i == initial) "" else "hidden",
+    knitr::image_uri(diagram_path(pairs$lens[i]))
+  ))
+}
+cat('</div></div></div>')
+```
+
+<script>
+(function () {
+  const view = document.getElementById('mounted-ghost-view');
+  const select = view.querySelector('select');
+  const toggle = view.querySelector('input');
+  view.addEventListener('change', function () {
+    const state = toggle.checked ? 'on' : 'off';
+    for (const img of view.querySelectorAll('img')) {
+      img.hidden = img.dataset.pair !== select.value ||
+        (img.dataset.state !== undefined && img.dataset.state !== state);
+    }
+  });
+})();
+</script>
+
+![The complete set of 17 matched pairs. Each attachment shows ghosts off on the left and on on the right.](figures/attachment-ghosts/contact-sheet.jpg)
+
+# Illustrated lens catalog {#lens-catalog}
+
+Each entry pairs the rayperson portrait with the optical model selected by its
+`camera_lenses_available()` ID. The portrait camera moves along the sightline to keep the
+figure at a comparable size. The split-field preset focuses the clear side at
+5.33 m. The anamorphic pupils use their full desqueezed frame.
+
+**Glass sections** read from scene to sensor. Green areas are glass, dark bars
+are the iris, and the purple line locates the film at paraxial infinity focus.
+Orange rays enter parallel to the axis. Their spread at the film shows how rays
+from different pupil heights focus. Each section has its own millimetre scale
+at unit camera scale. The drawn gate spans the film diagonal. The portraits use
+finite focus and a camera scale of 2.6.
+The split-field preset also shows its front half-diopter in a dashed line.
+
+**Pupil diagrams** use a common optical bench at unit camera scale. The first
+two tiles map the sampled ray origins, first on axis and then at 70% of the
+film radius along a diagonal. The third shows where that off-axis bundle lands
+on a plane 2 m from the film with the lens focused at 3 m. The spot is centered
+and has its own labelled width. Darker green means more sampled ray weight per
+area, with a square-root intensity scale normalized within each tile. These
+are ray footprints on the indicated planes. On the tilt and swing profiles, the
+first tile instead shows a side view of the film and the tilted pupil. The
+orange point marks its center and the dashed line marks the untilted plane.
+
+```{r catalog-plates, echo=FALSE, results='asis'}
+catalog = camera_lenses_available()
+groups = ifelse(
+  catalog$model == "analytic pupil",
+  catalog$family,
+  "Glass objectives"
+)
+for (group in unique(groups)) {
+  ids = which(groups == group)
+  summary = xml2::xml_new_root(
+    "summary",
+    sprintf("%s (%d)", group, length(ids))
+  )
+  cat(
+    sprintf(
+      '<details class="optics-index"%s>',
+      if (group == "Glass objectives") " open" else ""
+    ),
+    as.character(xml2::xml_root(summary), options = "no_declaration")
+  )
+  for (i in ids) {
+    s = catalog[i, ]
+    description = if (nzchar(s$look)) paste("", s$look) else ""
+    caption = sprintf(
+      "%s (%s) · %g mm · full opening Ø %g mm.%s",
+      s$design,
+      s$lens,
+      s$focal_length,
+      signif(s$aperture, 3),
+      description
+    )
+    diagram_alt = if (s$family == "Movement") {
+      "Tilted pupil section, off-axis pupil and defocused ray footprint"
+    } else if (s$model == "analytic pupil") {
+      "Central pupil, off-axis pupil and defocused ray footprint"
+    } else {
+      "Glass cross-section with full-open iris, parallel ray fan and film"
+    }
+    paired_plate(
+      file.path("figures/lens-catalog", paste0(s$lens, ".jpg")),
+      file.path("figures/lens-schematics", paste0("lens-", s$lens, ".png")),
+      caption,
+      paste("Portrait through the", s$design),
+      paste(diagram_alt, "for", s$design),
+      s$lens
+    )
+  }
+  cat('</details>')
+}
+```
+
+# Reproduce the renders
+
+From the repository root run the gallery script with rayrender, rayshader, and
+tree3d installed.
+
+```sh
+Rscript vignettes/scripts/lens-adapters.R
+Rscript vignettes/scripts/attachment-ghosts.R
+```
+
+The first script writes each direct frame and a labeled contact sheet to
+`vignettes/figures/lens-adapters/`. Optional positional arguments set the
+output directory, width, samples and number of CPU cores. The published images
+use 540 × 360 pixels, 256 Sobol samples per pixel, seed 42, and the CPU
+next-event estimation integrator. Film diagonal is 55 mm, stop diameter is
+19.7 mm, ISO is 500, and camera scale is 2.6. The scale enlarges the
+objective and film together. Diopter powers and clearances retain their stated
+physical units. Bloom and denoising are off. The vignette uses the saved frames
+so reading or rebuilding it does not rerender the scene.
+
+The second script writes the off/on pairs, their contact sheet, and the linear
+RGB comparison measurements to `vignettes/figures/attachment-ghosts/`.
+Its optional arguments set the directory, width, camera samples and ghost budget.
+
+
+To regenerate the catalog portraits and the optical diagrams from the checkout,
+run the following commands. The portraits use the catalog film diagonals and full-open apertures, with
+192 Sobol samples per pixel and 1,536 for the soft-focus meniscus. The diagram script reads
+the prescriptions, shares the portrait attachment settings, and compiles the
+renderer's pupil sampler and cylindrical surface table with Rcpp.
+
+```sh
+Rscript vignettes/scripts/catalog-portraits.R
+Rscript vignettes/scripts/lens-schematics.R
+```

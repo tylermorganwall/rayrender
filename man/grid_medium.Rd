@@ -93,8 +93,8 @@ if (requireNamespace("ambient", quietly = TRUE)) {
   scene = set_medium(cube(), smoke) |>
     add_object(sphere(x = 3, material = light(intensity = 10)))
   render_scene(
-    scene, integrator_type = "nee", width = 64, height = 64,
-    samples = 4, parallel = FALSE, plot_scene = FALSE
+    scene, integrator_type = "nee", width = 256, height = 256,
+    samples = 32, parallel = FALSE, plot_scene = FALSE
   )
 }
 }

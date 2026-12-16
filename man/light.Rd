@@ -29,10 +29,9 @@ a hexadecimal code, R color string, or a numeric rgb vector listing three intens
 \item{intensity}{Default `10`. If a positive value, this will turn this object into a light emitting the value specified
 in `color` (ignoring other properties). Higher values will produce a brighter light.}
 
-\item{importance_sample}{Default `TRUE`. Keeping this on for lights improves the convergence of the rendering
-algorithm, in most cases. If the object is particularly important in contributing to the light paths
-in the image (e.g. light sources, refracting glass ball with caustics, metal objects concentrating light),
-this will help with the convergence of the image.}
+\item{importance_sample}{Default `TRUE`. Include the emitter in CPU direct-light sampling.
+With `integrator_type = "nee"`, the light BVH selects among finite emitters,
+including individual instances. Metal automatically samples emissive geometry.}
 
 \item{spotlight_focus}{Default `NA`, no spotlight. Otherwise, a length-3 numeric vector specifying
 the x/y/z coordinates that the spotlight should be focused on. Only works for spheres and rectangles.}

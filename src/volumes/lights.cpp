@@ -171,7 +171,9 @@ Adapter make_adapter(std::shared_ptr<hitable> shape) {
   if (auto b = std::dynamic_pointer_cast<MediumBoundary>(shape))
     return make_adapter(b->geometry);
   if (auto a = std::dynamic_pointer_cast<AnimatedHitable>(shape))
-    return std::make_unique<TransformedLight>(make_adapter(a->primitive), a);
+    return std::make_unique<TransformedLight>(make_adapter(a->sampling_primitive), a);
+  if (auto *group = dynamic_cast<hitable_list *>(shape.get()))
+    return std::make_unique<Group>(*group);
   if (auto *i = dynamic_cast<instance *>(shape.get()))
     return std::make_unique<TransformedLight>(
         std::make_unique<Group>(*i->importance_sampled_objects), *i->ObjectToWorld);
@@ -409,13 +411,14 @@ struct VolumeLightSampler::Emitters {
       auto *ids = animated ? &animated->light_placements : &placed->light_placements;
       if (initialized.insert(ids).second) ids->Reset();
       path.push_back({shape, ids});
-      if (animated) Add(animated->primitive, pmf, path);
+      if (animated) Add(animated->sampling_primitive, pmf, path);
       else if (placed->importance_sampled_objects)
         AddGroup(*placed->importance_sampled_objects, pmf, path);
       path.pop_back();
       return;
     }
     if (auto *b = dynamic_cast<box *>(shape.get())) { AddGroup(b->list, pmf, path); return; }
+    if (auto *group = dynamic_cast<hitable_list *>(shape.get())) { AddGroup(*group, pmf, path); return; }
     if (auto *m = dynamic_cast<trimesh *>(shape.get())) { AddGroup(m->tri_mesh_bvh->Primitives(), pmf, path); return; }
     if (auto *m = dynamic_cast<mesh3d *>(shape.get())) { AddGroup(m->mesh_bvh->Primitives(), pmf, path); return; }
     if (auto *m = dynamic_cast<plymesh *>(shape.get())) { AddGroup(m->ply_mesh_bvh->Primitives(), pmf, path); return; }

@@ -36,8 +36,9 @@ animation_default_plot_scene = function(
 #' @param samples Default `100`. The maximum number of samples for each pixel. If this is a length-2
 #' vector and the `sample_method` is `stratified`, this will control the number of strata in each dimension.
 #' The total number of samples in this case will be the product of the two numbers.
-#' @param camera_description_file Default `NA`. Filename of a camera description file for rendering with
-#' a realistic camera. Several camera files are built-in: `"50mm"`,`"wide"`,`"fisheye"`, and `"telephoto"`.
+#' @param camera_description_file Default `NA`. A photographic lens ID from \code{\link{camera_lenses_available}},
+#' a lens description file, or a profile from \code{\link{camera_lens}}
+#' (including optional reflections).
 #' @param camera_scale Default `1`. Amount to scale the camera up or down in size. Use this rather than scaling a
 #' scene.
 #' @param iso Default `100`. Camera exposure.
@@ -78,12 +79,9 @@ animation_default_plot_scene = function(
 #' otherwise specified.
 #' @param ortho_dimensions Default `c(1,1)`. Width and height of the orthographic camera. Will only be used if `fov = 0`.
 #' @param tonemap Default `raw`, no tonemapping. See `rayimage::render_tonemap()` for options.
-#' @param bloom Default `TRUE`. Set to `FALSE` to get the raw, pathtraced image. Otherwise,
-#' this performs a convolution of the HDR image of the scene with a sharp, long-tailed
-#' exponential kernel, which does not visibly affect dimly pixels, but does result in emitters light
-#' slightly bleeding into adjacent pixels. This provides an antialiasing effect for lights, even when
-#' tonemapping the image. Pass in a matrix to specify the convolution kernel manually, or a positive number
-#' to control the intensity of the bloom (higher number = more bloom).
+#' @param bloom Default `TRUE`. Apply an exponential glow to bright pixels before
+#'   tone mapping. Use `FALSE` to disable glow, a positive number to adjust its
+#'   strength, or a matrix to supply a custom kernel.
 #' @param environment_light Default `NULL`. An image to be used for the background for rays that escape
 #' the scene. Supports EXR, HDR, PNG, and JPEG images. Scene lights added with
 #' \code{\link{add_infinite_light}()} are included in every frame, together with this image.
@@ -764,22 +762,7 @@ render_animation_camera = function(
   camera_info$preview = preview
   camera_info$interactive = FALSE
   if (!is.na(camera$camera_description_file)) {
-    camera_description_file = switch(
-      camera$camera_description_file,
-      "50mm" = system.file("extdata", "dgauss.50mm.txt", package = "rayrender"),
-      "wide" = system.file("extdata", "wide.22mm.txt", package = "rayrender"),
-      "fisheye" = system.file(
-        "extdata",
-        "fisheye.10mm.txt",
-        package = "rayrender"
-      ),
-      "telephoto" = system.file(
-        "extdata",
-        "telephoto.250mm.txt",
-        package = "rayrender"
-      ),
-      camera$camera_description_file
-    )
+    camera_description_file = resolve_lens_file(camera$camera_description_file)
     if (file.exists(camera_description_file)) {
       camera_motion$fov = -1
     } else {
@@ -970,22 +953,7 @@ render_camera_batch = function(
   camera_info$preview = preview
   camera_info$interactive = FALSE
   if (!is.na(camera$camera_description_file)) {
-    camera_description_file = switch(
-      camera$camera_description_file,
-      "50mm" = system.file("extdata", "dgauss.50mm.txt", package = "rayrender"),
-      "wide" = system.file("extdata", "wide.22mm.txt", package = "rayrender"),
-      "fisheye" = system.file(
-        "extdata",
-        "fisheye.10mm.txt",
-        package = "rayrender"
-      ),
-      "telephoto" = system.file(
-        "extdata",
-        "telephoto.250mm.txt",
-        package = "rayrender"
-      ),
-      camera$camera_description_file
-    )
+    camera_description_file = resolve_lens_file(camera$camera_description_file)
     if (file.exists(camera_description_file)) {
       camera_motion$fov = -1
     } else {

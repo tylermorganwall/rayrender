@@ -50,7 +50,7 @@
 ^\.codex-sccache($|/)
 ^\.sccache-.*($|/)
 ^tools/codex($|/)
-^inst/doc/(?!(composable-textures|model-animation)\.(html|Rmd|R)$)
+^inst/doc/(?!(composable-textures|model-animation|lens-adapters)\.(html|Rmd|R)$)
 ^inst/examples($|/)
 ^air\.toml$
 ^Rplots\.pdf$
@@ -69,3 +69,5 @@
 ^vignettes/figures/composable-textures/.*-timings\.csv$
 
 ^vignettes/figures/composable-textures/(coordinate-spaces|directional|fine-patterns|glass|image-composition|nested-patterns|roughness-finishes|shared-field|stretched-noise|uv-versus-object)[.]png$
+
+^vignettes/lens-adapters[.]html$

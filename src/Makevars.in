@@ -26,6 +26,10 @@ core/buildscene.o render_scene_rcpp.o render_animation_rcpp.o: core/buildscene.h
 gltf_rcpp.o: math/quaternion.h
 $(CPP_OBJECTS): core/timeline.h core/camera_track.h
 $(CPP_OBJECTS): core/camera.h
+core/camera.o core/polynomial_lens.o core/ghost_render.o polynomial_lens_rcpp.o render_scene_rcpp.o render_animation_rcpp.o: core/polynomial_lens.h core/pupil_ray.inc core/front_optic.inc core/front_glass.h core/front_glass.inc
+core/ghost_optics.o: core/front_glass.h core/front_glass.inc
+core/wavefront_metal.o: core/front_optic.inc core/front_glass.inc
+render_scene_rcpp.o render_animation_rcpp.o polynomial_lens_rcpp.o: polynomial_lens_rcpp.h core/polynomial_lens.h
 $(CPP_OBJECTS): core/wavefront.h
 render_scene_rcpp.o render_animation_rcpp.o: core/wavefront_report.h
 $(CPP_OBJECTS): core/integrator.h
@@ -48,7 +52,7 @@ core/wavefront_metal.o: core/wavefront_motion.h
 core/wavefront_motion.o core/wavefront_camera_tests.o core/wavefront_motion_tests.o: core/wavefront_motion_layout.h
 core/wavefront_metal.o core/wavefront_medium_tests.o: core/wavefront_medium_probe.h
 
-core/wavefront_metal.o: core/wavefront_metal.mm core/wavefront.h core/wavefront_kernels.inc core/wavefront_textures.inc core/wavefront_bump.inc core/wavefront_intersections.inc core/wavefront_csg.inc core/wavefront_bsdf.inc core/wavefront_diffusion.inc core/wavefront_openpbr.inc core/wavefront_openpbr_generated.inc core/wavefront_openpbr_fields.inc core/wavefront_probes.inc core/wavefront_media.inc core/wavefront_atmosphere.inc core/wavefront_atmosphere_paths.inc core/wavefront_haze.inc core/wavefront_camera.inc core/wavefront_light_sampling.inc core/wavefront_subsurface_sampling.inc core/wavefront_curves.inc core/wavefront_ray_motion.inc
+core/wavefront_metal.o: core/wavefront_metal.mm core/wavefront.h core/wavefront_kernels.inc core/wavefront_textures.inc core/wavefront_bump.inc core/wavefront_intersections.inc core/wavefront_csg.inc core/wavefront_bsdf.inc core/wavefront_diffusion.inc core/wavefront_openpbr.inc core/wavefront_openpbr_generated.inc core/wavefront_openpbr_fields.inc core/wavefront_probes.inc core/wavefront_media.inc core/wavefront_atmosphere.inc core/wavefront_atmosphere_paths.inc core/wavefront_haze.inc core/wavefront_camera.inc core/pupil_ray.inc core/wavefront_light_sampling.inc core/wavefront_subsurface_sampling.inc core/wavefront_curves.inc core/wavefront_ray_motion.inc
 	$(CXX) $(CXXSTD) $(ALL_CPPFLAGS) $(ALL_CXXFLAGS) -fobjc-arc -c $< -o $@
 
 # Make the shared object
@@ -75,3 +79,6 @@ $(CPP_OBJECTS): core/camera.h math/animatedtransform.h
 
 # Shared screen projection and occlusion for stills and animation frames.
 render_scene_rcpp.o render_animation_rcpp.o: screen_overlays.h
+
+core/ghost_optics.o core/ghost_render.o core/camera.o polynomial_lens_rcpp.o render_scene_rcpp.o render_animation_rcpp.o: core/ghost_optics.h core/ghost_adapter.inc
+core/wavefront_metal.o: core/ghost_adapter.inc

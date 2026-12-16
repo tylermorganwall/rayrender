@@ -1,4 +1,6 @@
 #include "core/wavefront.h"
+#include "polynomial_lens_rcpp.h"
+#include "core/ghost_optics.h"
 #include "animation_rcpp.h"
 #include "core/wavefront_report.h"
 #include "core/animation_report.h"
@@ -211,7 +213,7 @@ List render_scene_rcpp(List scene, List camera_info, List scene_info, List rende
     cam = std::unique_ptr<RayCamera>(new RealisticCamera(CamTr,shutteropen, shutterclose,
                          aperture, nx,ny, focus_distance, false, lensData,
                          film_size, camera_scale, iso, vec3f(camera_up(0),camera_up(1),camera_up(2)),
-                         CamTransform, lookat));
+                         CamTransform, lookat, ReadPolynomialLens(realCameraInfo)));
   } else if(fov == 0) {
     cam = std::unique_ptr<RayCamera>(new ortho_camera(lookfrom, lookat, vec3f(camera_up(0),camera_up(1),camera_up(2)),
                       ortho_dimensions(0), ortho_dimensions(1),
@@ -601,6 +603,10 @@ List render_scene_rcpp(List scene, List camera_info, List scene_info, List rende
 
                                   _["a"] = alpha_output.ConvertRcpp(),
                                   _["premultiplied"] = integrator_type == IntegratorType::ShadowRays);
+  if (debug_channel == 0)
+    GhostOptics::Render(cam.get(), final_image, *worldbvh,
+                        imp_sample_objects.volume_scene ? &imp_sample_objects.volume_scene->point_lights : nullptr,
+                        hasbackground ? static_cast<InfiniteAreaLight*>(background_sphere.get())->light.get() : nullptr);
   if(imp_sample_objects.volume_scene && imp_sample_objects.volume_scene->collect_statistics)
     final_image.attr("volume_statistics")=imp_sample_objects.volume_scene->Statistics();
   if (imp_sample_objects.volume_scene)

@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 351" role="img" aria-labelledby="title desc">
+<title id="title">How camera_lens maps a film sample into a scene ray</title>
+<desc id="desc">Read from right to left. A film sample and a point sampled at the rear vertex plane define the incident camera ray. The calibrated objective predicts an exit position and direction and an iris hit. An optional front attachment then transforms the ray into the scene. A separate scene-to-film pass traces reflected light.</desc>
+<defs>
+ <marker id="tip" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L8 4L0 8z" fill="#B75628"/></marker>
+ <marker id="return" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L8 4L0 8z" fill="#655580"/></marker>
+</defs>
+<style>
+ text {font-family:system-ui,sans-serif;fill:#223C36} .head {font-size:19px;font-weight:650} .small {font-size:15px} .rule {stroke:#889F92;stroke-width:1.2;fill:none} .glass {fill:#BCDDD5;stroke:#286C61;stroke-width:1.7} .ray {fill:none;stroke:#B75628;stroke-width:2.6;stroke-linejoin:round} .muted {fill:#4D635A}
+</style>
+<rect width="900" height="351" rx="8" fill="#F7F7F1"/>
+<text class="head" x="29" y="36">Primary camera ray</text><text class="small muted" x="873" y="35" text-anchor="end">Read from the sensor toward the scene</text>
+<path d="M28 140H858" class="rule" stroke-dasharray="4 5"/>
+<g class="glass">
+ <path d="M232 90Q222 139 232 187L242 187Q234 139 242 90Z"/>
+ <path d="M386 80Q362 140 386 199L396 199Q418 140 396 80Z"/>
+ <path d="M396 80Q418 140 396 199L406 199Q423 140 406 80Z" fill="#9DCBC0"/>
+ <path d="M489 87Q476 140 489 192L512 192Q481 140 512 87Z"/>
+ <path d="M529 87Q509 140 529 192L538 192Q556 140 538 87Z"/>
+</g>
+<path d="M451 83V116M451 164V198" stroke="#233936" stroke-width="5"/>
+<path d="M550 68V204" class="rule" stroke-dasharray="3 4"/>
+<path d="M781 75V197" stroke="#645777" stroke-width="4"/>
+<path d="M781 124L550 154L530 157L508 157L489 156L451 149L411 142L389 136L374 130L236 118L227 117L56 91" class="ray" marker-end="url(#tip)"/>
+<path d="M696 135L642 142M338 127L299 123.6" class="ray" marker-end="url(#tip)"/>
+<g fill="#B75628" stroke="#F7F7F1" stroke-width="1.2"><circle cx="781" cy="124" r="5"/><circle cx="550" cy="154" r="5"/><circle cx="451" cy="149" r="4"/><circle cx="374" cy="130" r="5"/></g>
+<text class="small" x="55" y="72">Scene ray</text><text class="small" x="236" y="59" text-anchor="middle">Front attachment</text><text class="small muted" x="236" y="80" text-anchor="middle" font-family="monospace">adapter</text>
+<path d="M375 130L343 172H292" class="rule"/><text class="small" x="273" y="191">Exit ray</text>
+<path d="M451 149L460 181" class="rule"/><text class="small" x="438" y="217">Iris hit</text>
+<path d="M550 154L582 179H597" class="rule"/><text class="small" x="584" y="201">Rear-plane sample</text>
+<text class="small" x="740" y="218">Film sample</text>
+<path d="M363 65V58H551V65" class="rule"/><text class="small" x="457" y="48" text-anchor="middle">Objective · lens</text>
+<path d="M28 237H872" class="rule"/>
+<text x="29" y="264" class="head">Optional ghost path</text><text class="small muted" x="225" y="264">ghosts = TRUE</text>
+<text x="29" y="294" class="small">Scene light</text>
+<path d="M119 289H258" stroke="#655580" stroke-width="2.5" marker-end="url(#return)"/>
+<g stroke="#568C7F" stroke-width="3"><path d="M284 269V329"/><path d="M382 269V329"/></g>
+<path d="M256 289L382 281L284 301L418 312" fill="none" stroke="#655580" stroke-width="2.6" stroke-linejoin="round" marker-end="url(#return)"/>
+<path d="M355 286.5L328 292" stroke="#655580" stroke-width="2.6" marker-end="url(#return)"/>
+<text x="437" y="311" class="small">Two reflections, then transmission to the sensor</text>
+</svg>

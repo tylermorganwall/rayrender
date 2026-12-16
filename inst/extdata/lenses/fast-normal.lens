@@ -1,0 +1,16 @@
+# Five-element spherical normal, scaled to 58 mm from US4087161A, Table I.
+# https://patents.google.com/patent/US4087161A/en
+# Modeled clear diameters and stop position in the gap between elements 2 and 3.
+# Iris sized for a paraxial f/2.
+# Radius (mm), axial thickness (mm), index after surface, clear diameter (mm).
+    68.065917      3.824456  1.697000     41.295870
+  -329.265734      0.229421  1.000000     41.295870
+    34.603645      9.802034  1.697000     34.413225
+    35.500683      3.611094  1.000000     30.971902
+     0.000000      3.611094  0.000000     21.180561
+   -34.778005      2.554608  1.847000     30.971902
+    56.889649      2.084294  1.000000     32.119010
+   -94.093786     10.323967  1.804000     32.119010
+   -42.679281      0.229421  1.000000     34.413225
+   145.244456      5.278989  1.804000     34.413225
+   -44.402237     44.825658  1.000000     34.413225

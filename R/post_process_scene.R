@@ -179,46 +179,12 @@ post_process_scene = function(
   if (transparent_background) {
     full_array = full_array[,, 1:3, drop = FALSE]
   }
+  ghosts = attr(rgb_mat, "lens_ghost_radiance", exact = TRUE)
+  if (!is.null(ghosts)) {
+    full_array = full_array + ghosts
+  }
   if (debug_channel == 0) {
-    if (!is.matrix(bloom)) {
-      if (is.numeric(bloom) && length(bloom) == 1) {
-        kernel = rayimage::generate_2d_exponential(0.1, 11, 3 * 1 / bloom)
-        full_array = rayimage::render_convolution(
-          image = full_array,
-          kernel = kernel,
-          min_value = 1,
-          preview = FALSE
-        )
-      } else {
-        if (bloom) {
-          kernel = rayimage::generate_2d_exponential(0.1, 11, 3)
-          full_array = rayimage::render_convolution(
-            image = full_array,
-            kernel = kernel,
-            min_value = 1,
-            preview = FALSE
-          )
-        }
-      }
-    } else {
-      kernel = bloom
-      if (ncol(kernel) %% 2 == 0) {
-        newkernel = matrix(0, ncol = ncol(kernel) + 1, nrow = nrow(kernel))
-        newkernel[, 1:ncol(kernel)] = kernel
-        kernel = newkernel
-      }
-      if (nrow(kernel) %% 2 == 0) {
-        newkernel = matrix(0, ncol = ncol(kernel), nrow = nrow(kernel) + 1)
-        newkernel[1:nrow(kernel), ] = kernel
-        kernel = newkernel
-      }
-      full_array = rayimage::render_convolution(
-        image = full_array,
-        kernel = kernel,
-        min_value = 1,
-        preview = FALSE
-      )
-    }
+    full_array = apply_render_bloom(full_array, bloom)
   }
   if (isTRUE(auto_exposure)) {
     full_array = rayimage::render_exposure(
@@ -317,4 +283,43 @@ post_process_scene = function(
     }
   }
   return(invisible(attach_path_warnings(full_array, path_record)))
+}
+
+#' Apply bloom to a linear RGB image before tone mapping
+#'
+#' @param image A linear RGB image in display orientation.
+#' @param bloom A logical switch, numeric strength, or convolution kernel matrix.
+#' @return The linear RGB image with the requested bloom.
+#' @keywords internal
+#' @noRd
+apply_render_bloom = function(image, bloom) {
+  if (is.matrix(bloom)) {
+    kernel = bloom
+    if (ncol(kernel) %% 2 == 0) {
+      kernel = cbind(kernel, 0)
+    }
+    if (nrow(kernel) %% 2 == 0) {
+      kernel = rbind(kernel, 0)
+    }
+  } else if (is.numeric(bloom) && length(bloom) == 1L) {
+    if (bloom == 0) {
+      return(image)
+    }
+    kernel = rayimage::generate_2d_exponential(0.1, 11, 3 * (1 / bloom))
+  } else if (isTRUE(bloom)) {
+    kernel = rayimage::generate_2d_exponential(0.1, 11, 3)
+  } else if (isFALSE(bloom)) {
+    return(image)
+  } else {
+    stop(
+      "Supply TRUE, FALSE, a numeric bloom strength, or a kernel matrix.",
+      call. = FALSE
+    )
+  }
+  rayimage::render_convolution(
+    image = image,
+    kernel = kernel,
+    min_value = 1,
+    preview = FALSE
+  )
 }

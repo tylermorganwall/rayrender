@@ -2979,8 +2979,7 @@ mesh3d_model = function(
 #'                            polygon_end = star_polygon, breaks=500,
 #'                            material=dielectric(priority = 0,refraction = 1))) |>
 #'   add_object(extruded_path(points = points, width=0.05, closed = TRUE,
-#'                            material=light(color="purple", intensity = 5,
-#'                                           importance_sample = FALSE))) |>
+#'                            material=light(color="purple", intensity = 5))) |>
 #'   add_object(sphere(y=10,z=-5,x=0,radius=5,material=light(color = "white",intensity = 5))) |>
 #'   render_scene(lookat=c(0,0.5,1),fov=10,
 #'                width=800,height=800, clamp_value = 10,
@@ -3101,8 +3100,8 @@ extruded_path = function(
 #' the attenuation values directly.
 #' @param calculate_consistent_normals Default `TRUE`. Whether to calculate consistent vertex normals to prevent energy
 #' loss at edges.
-#' @param importance_sample_lights Default `TRUE`. Whether to importance sample lights specified in the OBJ material
-#' (objects with a non-zero Ke MTL material).
+#' @param importance_sample_lights Default `TRUE`. Include emissive faces from the raymesh materials
+#' in CPU direct-light sampling. When materials are overridden, the replacement material controls sampling.
 #' @param subdivision_levels Default `0`. Nonnegative integer number of Loop
 #' subdivision passes. Zero leaves the mesh unsubdivided; one splits each triangle
 #' into four and smooths the surface. Each additional pass multiplies the triangle
@@ -3181,7 +3180,7 @@ raymesh_model = function(
   z = 0,
   flip_transmittance = TRUE,
   verbose = FALSE,
-  importance_sample_lights = FALSE,
+  importance_sample_lights = TRUE,
   calculate_consistent_normals = TRUE,
   subdivision_levels = 0,
   displacement_texture = "",

@@ -189,7 +189,7 @@ class AnimatedHitable: public hitable {
 public:
   AnimatedHitable(std::shared_ptr<hitable> &primitive,
                   const AnimatedTransform &PrimitiveToWorld)
-    : primitive(primitive), PrimitiveToWorld(PrimitiveToWorld) {} 
+    : primitive(primitive), sampling_primitive(primitive), PrimitiveToWorld(PrimitiveToWorld) {}
   ~AnimatedHitable() {}
   const bool hit(const Ray& r, Float t_min, Float t_max, hit_record& rec, random_gen& rng) const;
   const bool hit(const Ray& r, Float tmin, Float tmax, hit_record& rec, Sampler* sampler) const;
@@ -217,6 +217,8 @@ public:
   }
   bool bounding_box(Float t0, Float t1, aabb& box) const;
   std::shared_ptr<hitable> primitive;
+  // Imported meshes can sample just their emissive faces under the same placement.
+  std::shared_ptr<hitable> sampling_primitive;
   const AnimatedTransform PrimitiveToWorld;
   LightPlacementMap light_placements;
 };
