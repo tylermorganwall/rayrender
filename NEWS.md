@@ -1,3 +1,11 @@
+# rayrender 0.44.1
+
+## Bugfixes
+
+- Mesh loading now rejects invalid OBJ, PLY, mesh3d, and raymesh indices
+  before accessing geometry. Faces with missing normals or texture coordinates
+  use flat shading or default coordinates for the missing attribute.
+
 # rayrender 0.44.0
 
 ## New features

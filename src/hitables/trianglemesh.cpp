@@ -6,8 +6,51 @@
 #include "../ext/tinyobj/tiny_obj_loader.h"
 #endif
 
-#include <queue>
+#include <climits>
+#include <sstream>
 #include "../materials/texturecache.h"
+
+namespace {
+
+// Source indices are signed and zero-based. Only optional attributes can
+// omit a corner. Check shape-local bounds before applying any global offset.
+int CheckedIndex(int index, size_t count, const std::string& source,
+                 const char* attribute, size_t corner) {
+  if (index < 0 || static_cast<size_t>(index) >= count) {
+    std::ostringstream message;
+    message << source << ": invalid " << attribute << " index " << index
+            << " (zero-based, " << count << " available) at face "
+            << corner / 3 + 1 << ", corner " << corner % 3 + 1;
+    throw std::runtime_error(message.str());
+  }
+  return index;
+}
+
+int OptionalIndex(int index, size_t count, const std::string& source,
+                  const char* attribute, size_t corner, size_t offset = 0) {
+  if (index == -1) return -1;
+  return static_cast<int>(offset + CheckedIndex(index, count, source, attribute, corner));
+}
+
+// Corner counts and offsets must fit the signed indices used by subdivision.
+void CheckMeshSize(size_t count, const std::string& source) {
+  if (count > static_cast<size_t>(INT_MAX))
+    throw std::runtime_error(source + ": too many mesh elements for integer indices");
+}
+
+void CheckTriangles(size_t count, const std::string& source) {
+  if (count % 3 != 0)
+    throw std::runtime_error(source + ": incomplete triangle index buffer");
+  CheckMeshSize(count, source);
+}
+
+void CheckColumns(const Rcpp::NumericMatrix& data, int columns,
+                  const std::string& source, const char* attribute) {
+  if (data.nrow() && data.ncol() < columns)
+    throw std::runtime_error(source + ": too few columns for " + attribute + " data");
+}
+
+} // namespace
 
 TriangleMesh::~TriangleMesh() {}
 
@@ -29,9 +72,9 @@ void LoadRayMaterials(std::vector<std::shared_ptr<material> > &mesh_materials,
                       bool override_material, bool flip_transmittance,
                       TextureCache &texCache,
                       bool verbose, std::vector<bool>& material_is_light) {
-  int total_materials = 0;
+  size_t total_materials = 0;
   for(size_t i = 0; i < shape_materials.size(); i++) { 
-    Rcpp::List single_material_batch = Rcpp::as<Rcpp::List>(shape_materials[0]);
+    Rcpp::List single_material_batch = Rcpp::as<Rcpp::List>(shape_materials[i]);
     total_materials += single_material_batch.size();
   }
   //Need to ensure textures have full paths
@@ -73,7 +116,7 @@ void LoadRayMaterials(std::vector<std::shared_ptr<material> > &mesh_materials,
   std::vector<int > nn_mat_bump(total_materials+1);
   // int nx, ny, nn;
   
-  int mat_num = 0;
+  size_t mat_num = 0;
   for(size_t ii = 0; ii < shape_materials.size(); ii++) {
     Rcpp::List materials = Rcpp::as<Rcpp::List>(shape_materials[ii]);
     for (size_t i = 0; i < (size_t)materials.size(); i++) {
@@ -519,7 +562,6 @@ TriangleMesh::TriangleMesh(std::string inputfile, std::string basedir,
                            Transform* ObjectToWorld, 
                            Transform* WorldToObject, 
                            bool reverseOrientation) : nTriangles(0) {
-  std::string warn, err;
   texture_size = 0;
   vertexIndices.clear();
   normalIndices.clear();
@@ -528,7 +570,6 @@ TriangleMesh::TriangleMesh(std::string inputfile, std::string basedir,
   
   bool has_sep = true;
   bool ret = true;
-  has_consistent_normals = calculate_consistent_normals;
   
   tinyobj::ObjReaderConfig reader_config;
   reader_config.mtl_search_path = basedir.c_str(); // Path to material files
@@ -548,37 +589,58 @@ TriangleMesh::TriangleMesh(std::string inputfile, std::string basedir,
   auto& attrib = reader.GetAttrib();
   auto& shapes = reader.GetShapes();
   auto& materials = reader.GetMaterials();
-  has_normals = false;
-
-  has_vertex_colors = attrib.colors.size() > 0 ? true : false;
-  has_tex = attrib.texcoords.size() > 0 ? true : false;
-  
   if(strlen(basedir.c_str()) == 0) {
     has_sep = false;
   }
   if(ret) {
     nVertices = attrib.vertices.size() / 3;
-    for (size_t s = 0; s < shapes.size(); s++) {
-      nTriangles += shapes[s].mesh.indices.size() / 3;
-      for(size_t m = 0; m < shapes[s].mesh.indices.size(); m++) {
-        vertexIndices.push_back(shapes[s].mesh.indices[m].vertex_index);
-        normalIndices.push_back(shapes[s].mesh.indices[m].normal_index);
-        texIndices.push_back(shapes[s].mesh.indices[m].texcoord_index);
-      }
-      if(!has_vertex_colors) {
-        if(load_materials) {
-          for(size_t i = 0; i < shapes[s].mesh.material_ids.size(); i++ ) {
-            face_material_id.push_back(shapes[s].mesh.material_ids[i] + 1);
-          } 
-        } else {
-          for(size_t i = 0; i < shapes[s].mesh.material_ids.size(); i++ ) {
-            face_material_id.push_back(0);
-          } 
-        }
-      } 
+    const size_t source_normals = attrib.normals.size() / 3;
+    const size_t source_tex = attrib.texcoords.size() / 2;
+    has_vertex_colors = !attrib.colors.empty();
+    if (has_vertex_colors && attrib.colors.size() != attrib.vertices.size())
+      throw std::runtime_error(inputfile + ": incomplete vertex color data");
+    nNormals = load_normals ? source_normals : 0;
+    nTex = has_vertex_colors ? 0 : source_tex;
+    has_normals = nNormals != 0;
+    has_tex = nTex != 0;
+    has_consistent_normals = calculate_consistent_normals && has_normals;
+    CheckMeshSize(nVertices, inputfile);
+
+    for (const auto& shape : shapes) {
+      const auto& faces = shape.mesh;
+      CheckTriangles(faces.indices.size(), inputfile);
+      if (faces.material_ids.size() != faces.indices.size() / 3 ||
+          faces.num_face_vertices.size() != faces.material_ids.size())
+        throw std::runtime_error(inputfile + ": inconsistent triangle and material counts");
+      nTriangles += faces.indices.size() / 3;
     }
-    nNormals = load_normals ? attrib.normals.size() / 3 : 0;
-    nTex = !has_vertex_colors ? attrib.texcoords.size() / 2 : 0;
+    CheckMeshSize(3 * nTriangles, inputfile);
+    vertexIndices.reserve(3 * nTriangles);
+    normalIndices.reserve(3 * nTriangles);
+    texIndices.reserve(3 * nTriangles);
+    face_material_id.reserve(nTriangles);
+    for (const auto& shape : shapes) {
+      const auto& faces = shape.mesh;
+      for (const auto& index : faces.indices) {
+        const size_t corner = vertexIndices.size();
+        vertexIndices.push_back(CheckedIndex(index.vertex_index, nVertices, inputfile, "vertex", corner));
+        // Validate supplied references even when the user disables an attribute.
+        int normal = OptionalIndex(index.normal_index, source_normals, inputfile, "normal", corner);
+        int tex = OptionalIndex(index.texcoord_index, source_tex, inputfile, "texture coordinate", corner);
+        normalIndices.push_back(has_normals ? normal : -1);
+        texIndices.push_back(has_tex ? tex : -1);
+        if (normal == -1) has_consistent_normals = false;
+      }
+      if (!has_vertex_colors) {
+        for (int id : faces.material_ids) {
+          if (load_materials && id != -1)
+            CheckedIndex(id, materials.size(), inputfile, "material", 3 * face_material_id.size());
+          face_material_id.push_back(load_materials ? id + 1 : 0);
+        }
+      }
+    }
+    if (nTriangles == 0)
+      throw std::runtime_error(inputfile + ": No triangles loaded.");
     p.reset(new point3f[nVertices]);
     for (size_t i = 0; i < nVertices * 3; i += 3) {
       p[i / 3] = (*ObjectToWorld)(point3f(attrib.vertices[i+0],
@@ -595,35 +657,9 @@ TriangleMesh::TriangleMesh(std::string inputfile, std::string basedir,
                                              attrib.normals[i+1],
                                              attrib.normals[i+2]));
       }
-      if(has_consistent_normals) {
-        face_n.reset(new normal3f[normalIndices.size() / 3]);
-        std::map<int, std::priority_queue<Float> > alpha_values;
-        for (size_t i = 0; i < normalIndices.size(); i += 3) {
-          int idx_n1 = normalIndices[i];
-          int idx_n2 = normalIndices[i+1];
-          int idx_n3 = normalIndices[i+2];
-          
-          normal3f n1 = unit_vector(n[idx_n1]);
-          normal3f n2 = unit_vector(n[idx_n2]);
-          normal3f n3 = unit_vector(n[idx_n3]);
-          
-          normal3f face_normal = unit_vector(n1 + n2 + n3);
-          face_n[i / 3] = face_normal;
-          Float av1 = dot(n1,face_normal);
-          Float av2 = dot(n2,face_normal);
-          Float av3 = dot(n3,face_normal);
-          alpha_values[idx_n1].push(-av1);
-          alpha_values[idx_n2].push(-av2);
-          alpha_values[idx_n3].push(-av3);
-        }
-        for (auto const& x : alpha_values) {
-          alpha_v.push_back(-x.second.top());
-        }
-        for(size_t i = 0; i < alpha_v.size(); i++) {
-          Float temp_av = clamp(alpha_v[i],-1,1);
-          alpha_v[i] = std::acos(temp_av) * (1 + 0.03632 * (1 - temp_av) * (1 - temp_av));
-        }
-      }
+      // As with raymesh, mixed faces retain their supplied normals, but
+      // a complete normal table is required for the consistency correction.
+      CalculateConsistentNormals();
     } else {
       n = nullptr;
     }
@@ -695,7 +731,7 @@ TriangleMesh::TriangleMesh(Rcpp::NumericMatrix vertices,
                            TextureCache& texCache,
                            Transform* ObjectToWorld, 
                            Transform* WorldToObject, 
-                           bool reverseOrientation) : nTriangles(0) {
+                           bool reverseOrientation, bool face_colors) : nTriangles(0) {
   texture_size = 0;
   vertexIndices.clear();
   normalIndices.clear();
@@ -703,13 +739,26 @@ TriangleMesh::TriangleMesh(Rcpp::NumericMatrix vertices,
   face_material_id.clear();
   has_normals = false;
   has_tex = false;
-  has_vertex_colors = vertexcolors.nrow() > 0;
   has_consistent_normals = false;
-  
+  const std::string source = "mesh3d";
   nVertices = vertices.nrow();
   nNormals = normals.nrow();
   nTex = texcoords.nrow();
-  size_t nVertexColors = vertexcolors.nrow();
+  const size_t nVertexColors = vertexcolors.nrow();
+  face_colors = face_colors && nVertexColors != 0;
+  has_vertex_colors = !face_colors && nVertexColors != 0;
+  CheckColumns(vertices, 3, source, "vertex");
+  CheckColumns(normals, 3, source, "normal");
+  CheckColumns(texcoords, 2, source, "texture coordinate");
+  CheckColumns(vertexcolors, 3, source, "color");
+  if (indices.ncol() != 3 || indices.nrow() == 0)
+    throw std::runtime_error("mesh3d: expected three vertex indices per triangle");
+  nTriangles = indices.nrow();
+  CheckMeshSize(3 * nTriangles, source);
+  if (face_colors && nVertexColors != nTriangles)
+    throw std::runtime_error("mesh3d: face color count must match triangle count");
+  if (has_vertex_colors && nVertexColors < nVertices)
+    throw std::runtime_error("mesh3d: missing vertex colors");
   p.reset(new point3f[nVertices]);
   for (size_t i = 0; i < nVertices; i += 1) {
     p[i] = (*ObjectToWorld)(point3f(vertices(i,0),
@@ -725,35 +774,6 @@ TriangleMesh::TriangleMesh(Rcpp::NumericMatrix vertices,
       n[i] = (*ObjectToWorld)(normal3f(normals(i,0),
                                        normals(i,1),
                                        normals(i,2)));
-    }
-    if(has_consistent_normals) {
-      face_n.reset(new normal3f[normalIndices.size() / 3]);
-      std::map<int, std::priority_queue<Float> > alpha_values;
-      for (size_t i = 0; i < normalIndices.size(); i += 3) {
-        int idx_n1 = normalIndices[i];
-        int idx_n2 = normalIndices[i+1];
-        int idx_n3 = normalIndices[i+2];
-        
-        normal3f n1 = unit_vector(n[idx_n1]);
-        normal3f n2 = unit_vector(n[idx_n2]);
-        normal3f n3 = unit_vector(n[idx_n3]);
-        
-        normal3f face_normal = unit_vector(n1 + n2 + n3);
-        face_n[i / 3] = face_normal;
-        Float av1 = dot(n1,face_normal);
-        Float av2 = dot(n2,face_normal);
-        Float av3 = dot(n3,face_normal);
-        alpha_values[idx_n1].push(-av1);
-        alpha_values[idx_n2].push(-av2);
-        alpha_values[idx_n3].push(-av3);
-      }
-      for (auto const& x : alpha_values) {
-        alpha_v.push_back(-x.second.top());
-      }
-      for(size_t i = 0; i < alpha_v.size(); i++) {
-        Float temp_av = clamp(alpha_v[i],-1,1);
-        alpha_v[i] = std::acos(temp_av) * (1 + 0.03632 * (1 - temp_av) * (1 - temp_av));
-      }
     }
   } else {
     n = nullptr;
@@ -780,30 +800,32 @@ TriangleMesh::TriangleMesh(Rcpp::NumericMatrix vertices,
     vc = nullptr;
   }
   
-  nTriangles = 0;
-  for (size_t s = 0; s < static_cast<size_t>(indices.nrow()); s++) {
-    nTriangles++;
-    vertexIndices.push_back(indices(s,0));
-    vertexIndices.push_back(indices(s,1));
-    vertexIndices.push_back(indices(s,2));
-    if(has_normals) {
-      normalIndices.push_back(indices(s,0));
-      normalIndices.push_back(indices(s,1));
-      normalIndices.push_back(indices(s,2));
-    }
-    if(has_tex) {
-      texIndices.push_back(indices(s,0));
-      texIndices.push_back(indices(s,1));
-      texIndices.push_back(indices(s,2));
+  vertexIndices.reserve(3 * nTriangles);
+  normalIndices.reserve(3 * nTriangles);
+  texIndices.reserve(3 * nTriangles);
+  face_material_id.reserve(nTriangles);
+  // mesh3d_model() has already converted the R indices to zero-based rows.
+  for (size_t face = 0; face < nTriangles; ++face) {
+    for (int k = 0; k < 3; ++k) {
+      const int index = indices(face, k);
+      const size_t corner = 3 * face + k;
+      vertexIndices.push_back(CheckedIndex(index, nVertices, source, "vertex", corner));
+      normalIndices.push_back(has_normals ? CheckedIndex(index, nNormals, source, "normal", corner) : -1);
+      texIndices.push_back(has_tex ? CheckedIndex(index, nTex, source, "texture coordinate", corner) : -1);
     }
   }
-  
-  
-  //Material stuff
-  if(!has_vertex_colors) {
-    for (size_t s = 0; s < static_cast<size_t>(indices.nrow()); s++) {
-      face_material_id.push_back(0);
+
+  if (face_colors) {
+    for (size_t face = 0; face < nTriangles; ++face) {
+      auto color = std::make_shared<constant_texture>(
+        point3f(vertexcolors(face, 0), vertexcolors(face, 1), vertexcolors(face, 2)));
+      mesh_materials.push_back(std::make_shared<diffuse_material>(color));
+      face_material_id.push_back(static_cast<int>(face));
+      alpha_textures.push_back(nullptr);
+      bump_textures.push_back(nullptr);
     }
+  } else if(!has_vertex_colors) {
+    face_material_id.assign(nTriangles, 0);
     mesh_materials.push_back(default_material);
     if(mesh_texture_data) {
       obj_texture_data.push_back(mesh_texture_data);
@@ -845,12 +867,18 @@ TriangleMesh::TriangleMesh(Rcpp::List raymesh, bool verbose, bool calculate_cons
   Rcpp::List vertex_raw = raymesh["vertices"];
   Rcpp::List normals_raw = raymesh["normals"];
   Rcpp::List tex_raw = raymesh["texcoords"];
-  size_t number_shapes = shape_container.size();
+  const size_t number_shapes = shape_container.size();
+  if (static_cast<size_t>(vertex_raw.size()) != number_shapes ||
+      static_cast<size_t>(normals_raw.size()) != number_shapes ||
+      static_cast<size_t>(tex_raw.size()) != number_shapes)
+    throw std::runtime_error("raymesh: vertex, normal and texture lists must match the shape count");
   const bool has_ptex_faces = std::any_of(shape_container.begin(), shape_container.end(), [](SEXP value) {
     return Rcpp::List(value).containsElementNamed("ptex_face_indices");
   });
   
   Rcpp::List materials_raw = Rcpp::as<Rcpp::List>(raymesh["materials"]);
+  if (!override_material && static_cast<size_t>(materials_raw.size()) != number_shapes)
+    throw std::runtime_error("raymesh: material lists must match the shape count");
   std::vector<Rcpp::List> materials;
   
   for(size_t i = 0; i < (size_t)materials_raw.size(); i++) {
@@ -885,6 +913,9 @@ TriangleMesh::TriangleMesh(Rcpp::List raymesh, bool verbose, bool calculate_cons
     nNormals += normals_shapes[i].nrow();
     nTex += texcoords_shapes[i].nrow();
   }
+  CheckMeshSize(nVertices, "raymesh");
+  CheckMeshSize(nNormals, "raymesh");
+  CheckMeshSize(nTex, "raymesh");
   p.reset(new point3f[nVertices]);
   if(nNormals > 0) {
     n.reset(new normal3f[nNormals]);
@@ -901,11 +932,12 @@ TriangleMesh::TriangleMesh(Rcpp::List raymesh, bool verbose, bool calculate_cons
   size_t loaded_verts = 0;
   size_t loaded_norms = 0;
   size_t loaded_tex = 0;
-  size_t max_mat_id = 0;
+  size_t loaded_materials = 0;
   
   bool any_normal_missing = !has_normals;
   
   for(size_t j = 0; j < number_shapes; j++) {
+    const std::string source = "raymesh shape " + std::to_string(j + 1);
     Rcpp::List shape = Rcpp::as<Rcpp::List>(shape_container(j));
     Rcpp::NumericMatrix vertices = vertices_shapes[j];
     Rcpp::NumericMatrix normals = normals_shapes[j];
@@ -931,6 +963,25 @@ TriangleMesh::TriangleMesh(Rcpp::List raymesh, bool verbose, bool calculate_cons
     Rcpp::LogicalVector has_vertex_tex = Rcpp::as<Rcpp::LogicalVector>(shape["has_vertex_tex"]); 
     Rcpp::LogicalVector has_vertex_normals = Rcpp::as<Rcpp::LogicalVector>(shape["has_vertex_normals"]); 
     
+    CheckColumns(vertices, 3, source, "vertex");
+    CheckColumns(normals, 3, source, "normal");
+    CheckColumns(texcoords, 2, source, "texture coordinate");
+    const int faces = indices.nrow();
+    if (indices.ncol() != 3)
+      throw std::runtime_error(source + ": expected three vertex indices per triangle");
+    if (norm_indices.nrow() != faces || norm_indices.ncol() != 3 ||
+        has_vertex_normals.size() != faces)
+      throw std::runtime_error(source + ": normal index and flag counts must match the triangles");
+    if (tex_indices.nrow() != faces || tex_indices.ncol() != 3 ||
+        has_vertex_tex.size() != faces)
+      throw std::runtime_error(source + ": texture coordinate index and flag counts must match the triangles");
+    if (mat_ids.size() != faces)
+      throw std::runtime_error(source + ": material ID count must match the triangles");
+    const size_t material_count = override_material ? 0 : materials[j].size();
+    CheckMeshSize(loaded_materials + material_count, source);
+    nTriangles += faces;
+    CheckMeshSize(nTriangles * 3, source);
+
     size_t single_shape_verts = vertices.nrow();
     size_t single_shape_normals = normals.nrow();
     size_t single_shape_tex = texcoords.nrow();
@@ -956,46 +1007,33 @@ TriangleMesh::TriangleMesh(Rcpp::List raymesh, bool verbose, bool calculate_cons
       }
     }
 
-    for (size_t s = 0; s < static_cast<size_t>(indices.nrow()); s++) {
-      nTriangles++;
-      vertexIndices.push_back(indices(s,0) + loaded_verts);
-      vertexIndices.push_back(indices(s,1) + loaded_verts);
-      vertexIndices.push_back(indices(s,2) + loaded_verts);
-      if(has_normals && has_vertex_normals(s)) {
-        normalIndices.push_back(norm_indices(s,0) + loaded_norms);
-        normalIndices.push_back(norm_indices(s,1) + loaded_norms);
-        normalIndices.push_back(norm_indices(s,2) + loaded_norms);
-      } else {
-        normalIndices.push_back(-1);
-        normalIndices.push_back(-1);
-        normalIndices.push_back(-1);
-        any_normal_missing = true;
+    for (int face = 0; face < faces; ++face) {
+      if (has_vertex_normals(face) == NA_LOGICAL || has_vertex_tex(face) == NA_LOGICAL)
+        throw std::runtime_error(source + ": missing attribute flag at face " + std::to_string(face + 1));
+      const size_t first = 3 * static_cast<size_t>(face);
+      for (int k = 0; k < 3; ++k) {
+        const size_t corner = first + k;
+        const int vertex = CheckedIndex(indices(face, k), single_shape_verts, source, "vertex", corner);
+        const int normal = has_vertex_normals(face) ?
+          OptionalIndex(norm_indices(face, k), single_shape_normals, source, "normal", corner, loaded_norms) : -1;
+        const int tex = has_vertex_tex(face) ?
+          OptionalIndex(tex_indices(face, k), single_shape_tex, source, "texture coordinate", corner, loaded_tex) : -1;
+        vertexIndices.push_back(static_cast<int>(loaded_verts + vertex));
+        normalIndices.push_back(normal);
+        texIndices.push_back(tex);
+        if (normal == -1) any_normal_missing = true;
       }
-      if(has_tex && has_vertex_tex(s)) {
-        texIndices.push_back(tex_indices(s,0)+ loaded_tex);
-        texIndices.push_back(tex_indices(s,1)+ loaded_tex);
-        texIndices.push_back(tex_indices(s,2)+ loaded_tex);
-      } else {
-        texIndices.push_back(-1);
-        texIndices.push_back(-1);
-        texIndices.push_back(-1);
-      }
+      const int material = override_material ? 0 :
+        CheckedIndex(mat_ids(face), material_count, source, "material", first);
+      face_material_id.push_back(static_cast<int>(loaded_materials + material));
     }
     loaded_verts += single_shape_verts;
     loaded_norms += single_shape_normals;
     loaded_tex += single_shape_tex;
-    
-    for (size_t s = 0; s < static_cast<size_t>(mat_ids.size()); s++) {
-      //This deals with incrementing material_ids  so we don't have to flatten the raymesh in R
-      int mat_id_tmp = !override_material ? mat_ids(s) : 0;
-      face_material_id.push_back(mat_id_tmp + max_mat_id);
-    }
-    if(!override_material) {
-      max_mat_id = *max_element(std::begin(face_material_id), std::end(face_material_id)) + 1;
-    } else {
-      max_mat_id = 0;
-    }
+    loaded_materials += material_count;
   }
+  if (nTriangles == 0)
+    throw std::runtime_error("raymesh object not loaded (no triangles)");
   // Mixed flat/smooth meshes have no complete consistency table. Hit routines
   // must use their supplied normals directly instead of indexing an empty one.
   has_consistent_normals = has_consistent_normals && !any_normal_missing;
@@ -1018,8 +1056,8 @@ TriangleMesh::TriangleMesh(Rcpp::List raymesh, bool verbose, bool calculate_cons
 void TriangleMesh::CalculateConsistentNormals() {
   if(has_consistent_normals) {
     face_n.reset(new normal3f[normalIndices.size() / 3]);
-    alpha_v.assign(nNormals, 0);
-    std::map<int, std::priority_queue<Float> > alpha_values;
+    // Index by the actual normal ID, including gaps left by unused normals.
+    alpha_v.assign(nNormals, 1);
     for (size_t ii = 0; ii < normalIndices.size(); ii += 3) {
       int idx_n1 = normalIndices[ii];
       int idx_n2 = normalIndices[ii+1];
@@ -1031,15 +1069,9 @@ void TriangleMesh::CalculateConsistentNormals() {
       
       normal3f face_normal = unit_vector(n1 + n2 + n3);
       face_n[ii / 3] = face_normal;
-      Float av1 = dot(n1,face_normal);
-      Float av2 = dot(n2,face_normal);
-      Float av3 = dot(n3,face_normal);
-      alpha_values[idx_n1].push(-av1);
-      alpha_values[idx_n2].push(-av2);
-      alpha_values[idx_n3].push(-av3);
-    }
-    for (auto const& x : alpha_values) {
-      alpha_v[x.first] = -x.second.top();
+      alpha_v[idx_n1] = std::min(alpha_v[idx_n1], dot(n1, face_normal));
+      alpha_v[idx_n2] = std::min(alpha_v[idx_n2], dot(n2, face_normal));
+      alpha_v[idx_n3] = std::min(alpha_v[idx_n3], dot(n3, face_normal));
     }
     for(size_t ii = 0; ii < alpha_v.size(); ii++) {
       Float temp_av = clamp(alpha_v[ii],-1,1);
@@ -1052,13 +1084,14 @@ TriangleMesh::TriangleMesh(float* vertices,
                            int* indices, 
                            float* normals, 
                            float* texcoords,
-                           int numVerts, int numIndices, 
+                           size_t numVerts, size_t numIndices,
                            std::shared_ptr<alpha_texture> alpha,
                            std::shared_ptr<bump_texture> bump,
                            std::shared_ptr<material> default_material, 
                            Transform* ObjectToWorld, 
                            Transform* WorldToObject, 
-                           bool reverseOrientation, bool calculate_consistent_normals) : nTriangles(0) {
+                           bool reverseOrientation, bool calculate_consistent_normals,
+                           const std::string& source) : nTriangles(0) {
   has_vertex_colors = false;
   texture_size = 0;
   vertexIndices.clear();
@@ -1070,6 +1103,10 @@ TriangleMesh::TriangleMesh(float* vertices,
   has_consistent_normals = calculate_consistent_normals && normals != nullptr;
   
   
+  CheckTriangles(numIndices, source);
+  CheckMeshSize(numVerts, source);
+  if (!numIndices || !numVerts || !vertices || !indices)
+    throw std::runtime_error(source + ": missing vertices or triangle indices");
   nVertices = numVerts;
   nNormals = normals ? numVerts : 0;
   nTex = texcoords ? numVerts : 0;
@@ -1103,33 +1140,19 @@ TriangleMesh::TriangleMesh(float* vertices,
     uv = nullptr;
   }
   
-  nTriangles = 0;
-  for (size_t s = 0; s < static_cast<size_t>(numIndices); s += 3) {
-    vertexIndices.push_back(indices[s]);
-    vertexIndices.push_back(indices[s+1]);
-    vertexIndices.push_back(indices[s+2]);
-    if(has_normals) {
-      normalIndices.push_back(indices[s+0]);
-      normalIndices.push_back(indices[s+1]);
-      normalIndices.push_back(indices[s+2]);
-    } else {
-      normalIndices.push_back(-1);
-      normalIndices.push_back(-1);
-      normalIndices.push_back(-1);
-    }
-    if(has_tex) {
-      texIndices.push_back(indices[s+0]);
-      texIndices.push_back(indices[s+1]);
-      texIndices.push_back(indices[s+2]);
-    } else {
-      texIndices.push_back(-1);
-      texIndices.push_back(-1);
-      texIndices.push_back(-1);
-    }
-    nTriangles++;
-    face_material_id.push_back(0);
+  nTriangles = numIndices / 3;
+  vertexIndices.reserve(numIndices);
+  normalIndices.reserve(numIndices);
+  texIndices.reserve(numIndices);
+  // PLY attributes, when present, have one entry per vertex.
+  for (size_t corner = 0; corner < numIndices; ++corner) {
+    int index = CheckedIndex(indices[corner], nVertices, source, "vertex", corner);
+    vertexIndices.push_back(index);
+    normalIndices.push_back(has_normals ? index : -1);
+    texIndices.push_back(has_tex ? index : -1);
   }
-  
+  face_material_id.assign(nTriangles, 0);
+
   CalculateConsistentNormals();
 
   //Material stuff
@@ -1139,32 +1162,20 @@ TriangleMesh::TriangleMesh(float* vertices,
 }
 
 void TriangleMesh::ValidateMesh() {
-  // 1. Check vertexIndices
-  for (const int idx : vertexIndices) {
-    if (idx < 0 || idx >= static_cast<int>(nVertices)) {
-      throw std::runtime_error("Vertex index out of bounds");
-    }
+  const std::string source = "TriangleMesh";
+  CheckTriangles(vertexIndices.size(), source);
+  if (nTriangles != vertexIndices.size() / 3 ||
+      normalIndices.size() != vertexIndices.size() ||
+      texIndices.size() != vertexIndices.size() ||
+      face_material_id.size() != nTriangles)
+    throw std::runtime_error("TriangleMesh: inconsistent triangle index buffer lengths");
+  for (size_t i = 0; i < vertexIndices.size(); ++i) {
+    CheckedIndex(vertexIndices[i], nVertices, source, "vertex", i);
+    OptionalIndex(normalIndices[i], nNormals, source, "normal", i);
+    OptionalIndex(texIndices[i], nTex, source, "texture coordinate", i);
   }
-  
-  // 2. Check normalIndices
-  if (has_normals) {
-    for (const int idx : normalIndices) {
-      if (idx < -1 || idx >= static_cast<int>(nNormals)) {
-        throw std::runtime_error("Normal index out of bounds");
-      }
-    }
-  }
-  
-  // 3. Check texIndices
-  if (has_tex) {
-    for (const int idx : texIndices) {
-      if (idx < -1 || idx >= static_cast<int>(nTex)) {
-        throw std::runtime_error("Texture index out of bounds");
-      }
-    }
-  }
-  
-  // 4. Check for NaN or Inf in vertex data
+
+  // Check for NaN or Inf in vertex data
   for (size_t i = 0; i < nVertices; ++i) {
     if (std::isnan(p[i].xyz.x) || std::isnan(p[i].xyz.y) || std::isnan(p[i].xyz.z) ||
         std::isinf(p[i].xyz.x) || std::isinf(p[i].xyz.y) || std::isinf(p[i].xyz.z)) {
@@ -1172,7 +1183,7 @@ void TriangleMesh::ValidateMesh() {
     }
   }
 
-  // 5. Check for NaN or Inf in normal data
+  // Check for NaN or Inf in normal data
   if (has_normals) {
     for (size_t i = 0; i < nNormals; ++i) {
       if (std::isnan(n[i].xyz.x) || std::isnan(n[i].xyz.y) || std::isnan(n[i].xyz.z) ||
@@ -1182,7 +1193,7 @@ void TriangleMesh::ValidateMesh() {
     }
   }
 
-  // 6. Check for NaN or Inf in texture coordinate data
+  // Check for NaN or Inf in texture coordinate data
   if (has_tex) {
     for (size_t i = 0; i < nTex; ++i) {
       if (std::isnan(uv[i].xy.x) || std::isnan(uv[i].xy.y) ||

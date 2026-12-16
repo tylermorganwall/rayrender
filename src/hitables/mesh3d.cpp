@@ -3,7 +3,6 @@
 #include "../math/loopsubdiv.h"
 #include "../math/displacement.h"
 #include "../math/calcnormals.h"
-#include "../math/calctangents.h"
 #include "../materials/texturecache.h"
 
 mesh3d::mesh3d(Rcpp::List mesh_info, std::shared_ptr<material> mat, 
@@ -28,7 +27,8 @@ mesh3d::mesh3d(Rcpp::List mesh_info, std::shared_ptr<material> mat,
   // int material_type = Rcpp::as<Float>(mesh_info["material_type"]);
   
   Rcpp::NumericMatrix colors = Rcpp::as<Rcpp::NumericMatrix>(mesh_info["color_vals"]);
-  // int colortype = Rcpp::as<int>(mesh_info["color_type"]);
+  const bool face_colors = mesh_info.containsElementNamed("color_type") &&
+                           Rcpp::as<int>(mesh_info["color_type"]) == 2;
   
   int nx = 0, ny = 0,nn = 0;
   // bool has_texture = false;
@@ -85,7 +85,7 @@ mesh3d::mesh3d(Rcpp::List mesh_info, std::shared_ptr<material> mat,
                                                         alpha, bump,
                                                         mat, true, true, 
                                                         texCache,
-                                                        ObjectToWorld, WorldToObject, reverseOrientation));
+                                                        ObjectToWorld, WorldToObject, reverseOrientation, face_colors));
   
   //Loop subdivision automatically calculates new normals
   if(subdivision_levels > 0) {
@@ -102,12 +102,6 @@ mesh3d::mesh3d(Rcpp::List mesh_info, std::shared_ptr<material> mat,
       }
       CalculateNormals(mesh.get());
     }
-    if(displacement_vector) {
-      if(verbose) {
-        Rcpp::message(Rcpp::CharacterVector("* Calculating mesh tangents for vector displacement"));
-      }
-      CalculateTangents(mesh.get());
-    }
     DisplaceMesh(mesh.get(),
                  displacement_texture,
                  displacement,
@@ -116,7 +110,6 @@ mesh3d::mesh3d(Rcpp::List mesh_info, std::shared_ptr<material> mat,
   }
   size_t n = mesh->nTriangles * 3;
   triangles.objects.reserve(mesh->nTriangles);
-  // mesh->ValidateMesh();
   
   mesh->texture_size += sizeof(unsigned char) * (nx * ny * nn + nxb * nyb * nnb) ;
   

@@ -178,9 +178,6 @@ void LoopSubdivide(TriangleMesh* base_mesh,
   std::vector<std::unique_ptr<SDVertex> > vertex_storage;
   std::vector<std::unique_ptr<SDFace> > face_storage;
   
-  //TODO: Need to check if UV indices equal vertex indices
-  
-  // const int *normalIndices = base_mesh->normalIndices.data();
 
   int nVertices = base_mesh->nVertices;
   const point3f *p = base_mesh->p.get();
@@ -193,8 +190,7 @@ void LoopSubdivide(TriangleMesh* base_mesh,
   std::vector<SDVertex *> vertices;
   std::vector<SDFace *> faces;
   // Allocate _LoopSubdiv_ vertices and faces
-  std::vector<point2f> TexcoordsExpanded(nVertices);
-  std::vector<int> vertexToTex(nVertices);
+  std::vector<point2f> TexcoordsExpanded(has_uv ? nVertices : 0, point2f(0, 0));
   if(has_uv) {
     for(size_t i = 0; i < base_mesh->vertexIndices.size(); ++i) {
       if(texIndices[i] != -1) {
@@ -635,36 +631,7 @@ void LoopSubdivide(TriangleMesh* base_mesh,
         base_mesh->texIndices.push_back(-1);
       }
     }
-    if(base_mesh->has_consistent_normals) {
-      base_mesh->alpha_v.clear();
-      base_mesh->face_n.reset(new normal3f[base_mesh->normalIndices.size() / 3]);
-      std::map<int, std::priority_queue<Float> > alpha_values;
-      for (size_t i = 0; i < base_mesh->normalIndices.size(); i += 3) {
-        int idx_n1 = base_mesh->normalIndices[i];
-        int idx_n2 = base_mesh->normalIndices[i+1];
-        int idx_n3 = base_mesh->normalIndices[i+2];
-
-        normal3f n1 = unit_vector(base_mesh->n[idx_n1]);
-        normal3f n2 = unit_vector(base_mesh->n[idx_n2]);
-        normal3f n3 = unit_vector(base_mesh->n[idx_n3]);
-        
-        normal3f face_normal = unit_vector(n1 + n2 + n3);
-        base_mesh->face_n[i / 3] = face_normal;
-        Float av1 = dot(n1,face_normal);
-        Float av2 = dot(n2,face_normal);
-        Float av3 = dot(n3,face_normal);
-        alpha_values[idx_n1].push(-av1);
-        alpha_values[idx_n2].push(-av2);
-        alpha_values[idx_n3].push(-av3);
-      }
-      for (auto const& x : alpha_values) {
-        base_mesh->alpha_v.push_back(-x.second.top());
-      }
-      for(size_t i = 0; i < base_mesh->alpha_v.size(); i++) {
-        Float temp_av = clamp(base_mesh->alpha_v[i],-1,1);
-        base_mesh->alpha_v[i] = std::acos(temp_av) * (1 + 0.03632 * (1 - temp_av) * (1 - temp_av));
-      }
-    }
+    base_mesh->CalculateConsistentNormals();
   }
 }
 

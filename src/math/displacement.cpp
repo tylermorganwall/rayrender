@@ -1,4 +1,5 @@
 #include "../math/displacement.h"
+#include "../math/calctangents.h"
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include <stbimageheaders/stb_image_write.h>
 #define TINYEXR_IMPLEMENTATION
@@ -24,7 +25,13 @@ void DisplaceMesh(TriangleMesh* base_mesh,
     throw std::runtime_error("Number of normals (" + std::to_string(base_mesh->nNormals) +
                              ") and UV coords (" +  std::to_string(base_mesh->nTex) + 
                              ") in mesh must be exactly equal to number of vertices (" +  std::to_string(base_mesh->nVertices) + 
-                             ")for displacement mapping.");
+                             ") for displacement mapping.");
+  }
+
+  // Tangent generation reads normals and UVs by vertex, so it needs
+  // the same per-vertex attribute counts as displacement itself.
+  if (displacement_vector) {
+    CalculateTangents(base_mesh);
   }
 
   TextureCache temp_texcache;

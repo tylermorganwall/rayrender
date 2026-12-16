@@ -56,4 +56,6 @@ void CalculateNormals(TriangleMesh *trianglemesh) {
   trianglemesh->nNormals = vertexCount;
   trianglemesh->n = std::move(vertexNormals);
   trianglemesh->normalIndices = trianglemesh->vertexIndices;
+  // The new normals use vertex IDs, which can exceed the original normal count.
+  trianglemesh->CalculateConsistentNormals();
 }
