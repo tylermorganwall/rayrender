@@ -11,7 +11,8 @@ vignette: >
   %\VignetteEncoding{UTF-8}
 ---
 
-```{r register-chunks, include=FALSE}
+<!-- pkgdown also tangles a temporary copy outside the vignette directory. -->
+```{r register-chunks, include=FALSE, purl=Sys.getenv("IN_PKGDOWN") != "true"}
 knitr::opts_chunk$set(collapse = TRUE, comment = "#>", out.width = "100%",
                       fig.align = "center", message = FALSE, warning = TRUE)
 knitr::read_chunk("scripts/texture-gallery.R")
