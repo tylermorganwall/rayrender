@@ -65,6 +65,7 @@ jobs:
         with:
           # Deployment code comes from the trusted current default branch.
           ref: ${{ github.event_name == 'pull_request' && github.sha || github.event.repository.default_branch }}
+          fetch-depth: 0
 
       - uses: r-lib/actions/setup-pandoc@v2
 
@@ -111,7 +112,7 @@ jobs:
         run: Rscript .github/dependency-pins.R
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          extra-packages: any::pkgdown, local::. ${{ steps.dependency-pins.outputs.packages }}
+          extra-packages: any::pkgdown, any::jsonlite, local::. ${{ steps.dependency-pins.outputs.packages }}
           needs: website
 
       - name: Fix git pkgdown build
@@ -121,7 +122,12 @@ jobs:
         run: |
           Rscript -e 'skymodelr::download_sky_data(sea_level = TRUE); skymodelr::download_sky_data(sea_level = FALSE)'
 
+      - name: Load the pinned benchmark page renderer
+        run: bash .github/load-benchmark-tools.sh
+
       - name: Build site
+        env:
+          IN_PKGDOWN: "true"
         run: Rscript -e "pkgdown::build_site_github_pages(new_process = FALSE, install = FALSE)"
 
       - name: Add benchmark page
