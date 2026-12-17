@@ -25,6 +25,24 @@ render_index_mesh = function(scene) {
 
 index_vertices = rbind(c(-1, -1, 0), c(1, -1, 0), c(0, 1, 0))
 
+test_that("default OBJ imports reject invalid vertex and normal references", {
+  path = tempfile(fileext = ".obj")
+  on.exit(unlink(path))
+  vertices = c("v -1 -1 0", "v 1 -1 0", "v 0 1 0")
+
+  writeLines(c(vertices, "f 1 2 4"), path)
+  expect_error(
+    render_index_mesh(obj_model(path)),
+    "vertex index 3.*3 available.*face 1, corner 3"
+  )
+
+  writeLines(c(vertices, "vn 0 0 1", "f 1//1 2//1 3//2"), path)
+  expect_error(
+    render_index_mesh(obj_model(path)),
+    "normal index 1.*1 available.*face 1, corner 3"
+  )
+})
+
 test_that("OBJ rejects invalid references before shading or refinement", {
   path = tempfile(fileext = ".obj")
   on.exit(unlink(path))

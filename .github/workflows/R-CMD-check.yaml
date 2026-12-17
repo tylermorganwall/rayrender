@@ -116,7 +116,7 @@ jobs:
           upload-snapshots: true
           build_args: c("--no-manual","--compact-vignettes=gs+qpdf")
 
-      - name: Volume, C++, and legacy integrator regressions
+      - name: Mesh, volume, C++, and legacy integrator regressions
         env:
           RAYRENDER_CPP_TESTS: "true"
         shell: Rscript {0}
@@ -125,6 +125,6 @@ jobs:
           library(rayrender)
           # CI logs need a summary and failure details, without terminal redraws.
           testthat::test_local(".", load_package = "installed",
-            filter = "media|cpp|integrator|render-animation|render-cancellation|preview-snapshot",
+            filter = "mesh-index-validation|media|cpp|integrator|render-animation|render-cancellation|preview-snapshot",
             reporter = "check",
             stop_on_failure = TRUE)
