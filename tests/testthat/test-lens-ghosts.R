@@ -33,6 +33,33 @@ test_that("two reflections through a plane glass plate follow Fresnel power", {
   expect_equal(as.numeric(probe(glass, spec)[1, 9:11]), numeric(3))
 })
 
+test_that("a shaped iris clips every crossing of a double reflection", {
+  # Parallel faces at 0 and 10 mm. Snell's law gives the entrance slope
+  # needed to advance x by d mm in each 5 mm segment of the plate.
+  plate = rbind(c(0, 5, 1.5, 40), c(0, 5, 0, 20), c(0, 10, 1, 40))
+  slope = function(d) 1.5 * d / sqrt(25 - 1.25 * d^2)
+  rays = rbind(
+    c(3, 0, slope(1), 0), # 4, 6, 8 mm
+    c(-2, 0, slope(2), 0), # 0, 4, 8 mm
+    c(9, 0, -slope(1), 0), # 8, 6, 4 mm
+    c(7, 0, 0, 0),
+    c(0, 0, 0, 0)
+  )
+  spec = list(
+    version = 1L,
+    axis = 0L,
+    samples = 1L,
+    strength = 1,
+    coating_nm = numeric(3),
+    map = NULL
+  )
+  transfer = function() ghost_transfers_rcpp(plate, spec, rays, 1L, 10)[, 1]
+  expect_equal(transfer(), rep(1, 5))
+  # Only 4 mm falls in the opaque band between the central and outer holes.
+  attr(plate, "iris_shape") = -3
+  expect_equal(transfer(), c(0, 0, 0, 1, 1))
+})
+
 test_that("saved Petzval and cylindrical ghost transfers agree with traced rays", {
   set.seed(292)
   n = 512
@@ -71,6 +98,14 @@ test_that("saved Petzval and cylindrical ghost transfers agree with traced rays"
       }
     }
     expect_gt(fitted_count, 0)
+    shaped = camera_lens(path, pupil = lens_pupil(shape = "triangle"))
+    expect_identical(readRDS(shaped)$ghosts$map, p$ghosts$map)
+    glass = read_lens_prescription(shaped)
+    for (pair in c(1L, 7L, 14L)) {
+      a = ghost_transfers_rcpp(glass, p$ghosts, rays, pair, 9.85)
+      b = ghost_transfers_rcpp(glass, exact, rays, pair, 9.85)
+      expect_equal(a[, 1], b[, 1])
+    }
     # Outside the calibrated angular domain the geometric path is evaluated.
     oblique = matrix(c(1, 1, .7, -.6), nrow = 1)
     expect_identical(

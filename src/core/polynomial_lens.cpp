@@ -200,6 +200,12 @@ PolynomialLens::Result PolynomialLens::Evaluate(const point3f &film, const point
     return Result::blocked;
   if (stop >= stopRadius - cell[1])
     return Result::fallback;
+  if (irisShape != 0) {
+    float mask = pupil::fitted_pupil_mask(origin[3], direction[3], tangent, cs, sn,
+                                         stopRadius, irisShape, cell[1]);
+    if (mask < 0) return Result::fallback;
+    if (mask == 0) return Result::blocked;
+  }
   if (tangent < 0) {
     origin[1] = -origin[1];
     direction[1] = -direction[1];

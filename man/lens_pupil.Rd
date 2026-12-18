@@ -3,7 +3,7 @@
 \name{lens_pupil}
 \alias{lens_pupil}
 \alias{pupil}
-\title{Customize an analytic pupil}
+\title{Set the aperture shape or customize an analytic pupil}
 \usage{
 lens_pupil(
   shape = NULL,
@@ -65,12 +65,18 @@ Pupil settings for the \code{pupil} argument of \code{\link[=camera_lens]{camera
 }
 \description{
 Use \code{pupil = lens_pupil(...)} in \code{\link[=camera_lens]{camera_lens()}} to change the shape of
-defocused highlights, the focus plane or framing. Each \code{NULL} leaves the
-corresponding value in the preset or saved profile unchanged. See the
-\code{"analytic pupil"} entries in \code{\link[=camera_lenses_available]{camera_lenses_available()}}.
+defocused highlights on any lens in \code{\link[=camera_lenses_available]{camera_lenses_available()}}. The
+\code{"analytic pupil"} models also support the remaining controls for focus,
+framing and transmission. Each \code{NULL} keeps the preset or saved value.
 }
 \details{
-The renderer samples the aperture directly using Gaussian thin-lens
+On a glass lens, the shape clips rays at the physical iris.
+The render-time \code{aperture} is the diameter of the enclosing circle in mm.
+Changing the shape reuses the fitted coefficients. Use \code{shape = "circle"}
+to restore a round stop. A custom glass prescription needs a zero-radius
+stop row. With multiple stops the mask applies at each stop.
+
+Analytic models sample the aperture directly using Gaussian thin-lens
 imaging with tilt and decentering. Focus distance is measured from the
 film and must be at least four scaled focal lengths.
 
@@ -82,6 +88,11 @@ are 0 for a circle, 3 to 32 for polygons, -1 for a star, -2 for a heart
 and -3 for a perforated plate. Set \code{squeeze_axis} in R.
 }
 \examples{
+# Clip out-of-focus lights with a six-blade iris in the telephoto.
+tele = camera_lens("telephoto", pupil = lens_pupil(shape = 6))
+# Reuse its glass calibration with a round opening.
+round_tele = camera_lens(tele, pupil = lens_pupil(shape = "circle"))
+# Analytic models also let you control swirl, framing and f-number.
 projector = camera_lens("projector-swirl-75", pupil = lens_pupil(swirl = 16))
 movement = camera_lens("tilt-shift-45",
   pupil = lens_pupil(tilt = c(5, 0), shift = c(0, 2))

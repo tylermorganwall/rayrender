@@ -31,7 +31,9 @@
 #'   between frames. Fits
 #'   predict exit position, exit slope, clearances and RGB throughput for both
 #'   angular coordinates. Boundaries, uncalibrated angles and cells failing
-#'   error checks use exact tracing. A new focal length in [camera_lens()]
+#'   error checks use exact tracing. For a shaped iris, rays that may hit a
+#'   mask edge are traced at every crossing of the stop, including after
+#'   either reflection. A new focal length in [camera_lens()]
 #'   refits the modified glass prescription. Coatings are evaluated at 610, 550 and
 #'   460 nm using the prescription's glass indices. The default four-column
 #'   format has a single refractive index per surface.

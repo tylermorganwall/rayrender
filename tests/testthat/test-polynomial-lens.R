@@ -30,6 +30,43 @@ test_that("polynomial transport follows the original lens at held-out film and p
   }
 })
 
+test_that("glass masks stay fixed in camera coordinates on held-out rays", {
+  base = camera_lens("telephoto", film_size = 43.3)
+  probe = function(shape, diameter) {
+    path = camera_lens(base, pupil = lens_pupil(shape = shape))
+    stats = compare_polynomial_lens_rcpp(
+      read_lens_prescription(path),
+      43.3,
+      3.535,
+      diameter,
+      1.15,
+      30000L
+    )
+    expect_equal(unname(stats["mismatches"]), 0, info = shape)
+    expect_gt(stats["fitted"] / stats["transmitted"], .25)
+    unname(stats["transmitted"])
+  }
+  for (diameter in c(40.5, 24.3)) {
+    circle = probe("circle", diameter)
+    for (shape in c(
+      "triangle",
+      "diamond",
+      "hexagon",
+      "heart",
+      "star",
+      "sieve"
+    )) {
+      ratio = probe(shape, diameter) / circle
+      expect_lt(ratio, .95)
+      expect_gt(ratio, .3)
+      # At the smaller stop nearly all of the regular hexagon is clear.
+      if (shape == "hexagon" && diameter == 24.3) {
+        expect_lt(abs(ratio - 3 * sqrt(3) / (2 * pi)), .025)
+      }
+    }
+  }
+})
+
 test_that("a saved custom polynomial profile is self-contained", {
   source = tempfile(fileext = ".lens")
   file.copy(resolve_lens_file("petzval"), source)
@@ -128,6 +165,63 @@ test_that("Metal evaluates the same polynomial optic as the CPU", {
   cpu = do.call(render_scene, c(args, list(integrator_type = "nee")))
   expect_lt(abs(sum(gpu[,, 1:3]) / sum(cpu[,, 1:3]) - 1), .04)
   expect_equal(attr(gpu, "wavefront")$discarded_paths, 0)
+})
+
+test_that("CPU and Metal produce the same off-axis shaped glass highlight", {
+  skip_on_cran()
+  skip_if_not(cpp_has_metal(), "Metal unavailable")
+  # An off-axis triangle reveals a rotated or mirrored stop even when
+  # the transmitted flux is unchanged.
+  path = camera_lens(
+    "telephoto",
+    film_size = 45,
+    focal_distance = 5,
+    pupil = lens_pupil(shape = "triangle")
+  )
+  spot = function(backend) {
+    set.seed(211)
+    image = render_scene(
+      sphere(
+        x = .24,
+        y = .11,
+        z = -8,
+        radius = .021,
+        material = light("white")
+      ),
+      camera_description_file = path,
+      aperture = 40.5,
+      film_size = 43.3,
+      camera_scale = 1.15,
+      lookfrom = c(0, 0, 0),
+      lookat = c(0, 0, -1),
+      focal_distance = 3.535,
+      width = 96,
+      height = 64,
+      samples = 512,
+      sample_method = "sobol",
+      min_variance = 0,
+      max_depth = 2,
+      integrator_type = backend,
+      ambient_light = FALSE,
+      backgroundhigh = "black",
+      backgroundlow = "black",
+      denoise = FALSE,
+      bloom = FALSE,
+      tonemap = "raw",
+      plot_scene = FALSE,
+      preview = FALSE,
+      progress = FALSE
+    )
+    if (backend == "metal") {
+      expect_true(attr(image, "wavefront")$used)
+    }
+    image[,, 1]
+  }
+  cpu = spot("nee")
+  gpu = spot("metal")
+  expect_lt(abs(sum(gpu) / sum(cpu) - 1), .05)
+  # Total variation compares normalized spots independently of exposure.
+  expect_lt(sum(abs(gpu / sum(gpu) - cpu / sum(cpu))) / 2, .1)
 })
 
 test_that("glass catalog designs resolve with their full-open stop and nominal focal length", {

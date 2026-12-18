@@ -11,8 +11,8 @@ A data frame with the lens ID, design name, nominal focal length,
 example film diagonal, full-open stop diameter (all lengths in mm), and
 source file relative to the package's \code{extdata} directory, model, family,
 visual description and reference. Creative IDs work directly as
-\code{camera_description_file}. Customize an analytic model with \code{\link[=lens_pupil]{lens_pupil()}}
-or enable reflections on a glass model with \code{\link[=lens_ghosts]{lens_ghosts()}}. Mount a
+\code{camera_description_file}. Set the aperture shape on any catalog model
+with \code{\link[=lens_pupil]{lens_pupil()}} or enable reflections on glass with \code{\link[=lens_ghosts]{lens_ghosts()}}. Mount a
 front attachment with the \code{adapter} argument of \code{\link[=camera_lens]{camera_lens()}}.
 }
 \description{

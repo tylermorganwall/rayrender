@@ -44,7 +44,7 @@ float4 camera_slerp(float t, float4 a, float4 b) {
 float3 camera_rotate(float4 q, float3 v) { return v + 2 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
 // Version-1 polynomial_lens.h profile. A validated cell stores ten pairs
 // of coefficients for exit position/direction and both stop coordinates.
-int polynomial_camera_ray(device const float4 *profile, float scale, float stop_radius,
+int polynomial_camera_ray(device const float4 *profile, float scale, float stop_radius, float shape,
                           float3 film, float3 rear, thread float3 &o, thread float3 &d) {
   if (stop_radius < 0) return -1;
   constexpr int fields=32, columns=12, rows=6;
@@ -73,6 +73,11 @@ int polynomial_camera_ray(device const float4 *profile, float scale, float stop_
   float stop = length(float2(origin.w,direction.w));
   if (stop > stop_radius + cell.y) return 0;
   if (stop >= stop_radius - cell.y) return -1;
+  if (shape != 0) {
+    float mask = fitted_pupil_mask(origin.w, direction.w, tangent, cs.x, cs.y,
+                                   stop_radius, shape, cell.y);
+    if (mask <= 0) return int(mask);
+  }
   if (tangent < 0) {origin.y=-origin.y; direction.y=-direction.y;}
   o = scale*float3(cs.x*origin.x-cs.y*origin.y, cs.y*origin.x+cs.x*origin.y, origin.z);
   o.z += rear.z;
@@ -199,9 +204,12 @@ float camera_ray(Camera c, float2 film, float2 lens_sample, float time, device c
   // Camera and lens coordinates differ by their Z orientation.
   float3 o = point;
   int fit = -1;
-  if (c.polynomial.x > 0)
+  float shape = 0;
+  if (c.polynomial.x > 0) {
+    shape = data[c.elements + c.pupils + 3].z;
     fit = polynomial_camera_ray(data + uint(c.polynomial.x), c.polynomial.y, c.polynomial.z,
-                                point,rear,o,d);
+                                shape, point,rear,o,d);
+  }
   if (fit == 0) return 0;
   if (fit < 0) {
     d.z = -d.z;
@@ -233,6 +241,8 @@ float camera_ray(Camera c, float2 film, float2 lens_sample, float time, device c
       }
       o += t * d;
       if (dot(o.xy, o.xy) > element.w * element.w)
+        return 0;
+      if (element.x == 0 && shape != 0 && !pupil_mask(o.x/element.w, o.y/element.w, shape))
         return 0;
       if (element.x != 0) {
         float eta = (i > 0 && data[i - 1].z != 0 ? data[i - 1].z : 1) / element.z;

@@ -1,3 +1,12 @@
+# rayrender 0.44.1.9000
+
+## New features
+
+- `lens_pupil(shape = ...)` now works on glass lenses, including the telephoto
+  and Petzval. Polygonal, heart, star and sieve openings shape both defocused
+  highlights and internal reflections. Changing the opening on a saved lens
+  reuses its fitted coefficients.
+
 # rayrender 0.44.1
 
 ## Bugfixes

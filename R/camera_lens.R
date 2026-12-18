@@ -18,8 +18,9 @@
 #'   A saved glass profile reuses its calibration unless you supply `focal_length`.
 #' @param focal_distance Default `10`. Calibration focus distance in metres.
 #'   Render-time focus, aperture and camera scale are adjustable.
-#' @param pupil Default `NULL`. Use [lens_pupil()] to override selected
-#'   settings of an analytic pupil, such as shape, tilt, squeeze or swirl.
+#' @param pupil Default `NULL`. Use [lens_pupil()] to set the aperture shape
+#'   on a glass or analytic lens. Tilt, squeeze, swirl and other pupil controls
+#'   require an analytic lens.
 #'   Omitted settings keep their preset or saved values.
 #' @param adapter Default `NULL`. One front attachment. Use [lens_adapter_split()]
 #'   for two focus planes or [lens_adapter_anamorphic()] for a 1.5x converter.
@@ -115,9 +116,6 @@ camera_lens = function(
   if (!is.null(pupil)) {
     if (!inherits(pupil, "rayrender_lens_pupil")) {
       stop("Supply lens_pupil() or NULL for pupil.", call. = FALSE)
-    }
-    if (profile$version != 3L) {
-      stop("Only analytic pupil lenses support lens_pupil().", call. = FALSE)
     }
     profile = apply_lens_pupil(profile, pupil)
   }
@@ -401,6 +399,7 @@ read_lens_prescription = function(path) {
   attr(lens, "adapter_axis") = profile$adapter_axis
   attr(lens, "ghost_optics") = profile$ghosts
   attr(lens, "polynomial_optics") = profile$coefficients
+  attr(lens, "iris_shape") = profile$iris_shape
   attr(lens, "front_optic") = profile$front_optic
   attr(lens, "split_diopter") = profile$split_diopter
   lens
@@ -432,6 +431,17 @@ read_lens_profile = function(path) {
       !is.numeric(profile$coefficients)
   ) {
     stop("Invalid polynomial lens profile.", call. = FALSE)
+  }
+  shape = profile$iris_shape
+  if (
+    !is.null(shape) &&
+      (profile$version == 3L ||
+        !is.numeric(shape) ||
+        length(shape) != 1L ||
+        !shape %in% c(-3:0, 3:32) ||
+        !any(lens[, 1] == 0))
+  ) {
+    stop("Invalid glass iris shape or missing aperture stop.", call. = FALSE)
   }
   if (
     identical(profile$version, 2L) ||

@@ -33,8 +33,9 @@ A saved glass profile reuses its calibration unless you supply \code{focal_lengt
 \item{focal_distance}{Default \code{10}. Calibration focus distance in metres.
 Render-time focus, aperture and camera scale are adjustable.}
 
-\item{pupil}{Default \code{NULL}. Use \code{\link[=lens_pupil]{lens_pupil()}} to override selected
-settings of an analytic pupil, such as shape, tilt, squeeze or swirl.
+\item{pupil}{Default \code{NULL}. Use \code{\link[=lens_pupil]{lens_pupil()}} to set the aperture shape
+on a glass or analytic lens. Tilt, squeeze, swirl and other pupil controls
+require an analytic lens.
 Omitted settings keep their preset or saved values.}
 
 \item{adapter}{Default \code{NULL}. One front attachment. Use \code{\link[=lens_adapter_split]{lens_adapter_split()}}

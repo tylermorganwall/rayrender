@@ -1,9 +1,9 @@
-#' Customize an analytic pupil
+#' Set the aperture shape or customize an analytic pupil
 #'
 #' Use `pupil = lens_pupil(...)` in [camera_lens()] to change the shape of
-#' defocused highlights, the focus plane or framing. Each `NULL` leaves the
-#' corresponding value in the preset or saved profile unchanged. See the
-#' `"analytic pupil"` entries in [camera_lenses_available()].
+#' defocused highlights on any lens in [camera_lenses_available()]. The
+#' `"analytic pupil"` models also support the remaining controls for focus,
+#' framing and transmission. Each `NULL` keeps the preset or saved value.
 #' @md
 #' @aliases pupil
 #' @param shape Default `NULL`. Use `"circle"` (or `"round"`), `"triangle"`,
@@ -35,7 +35,13 @@
 #'   the full pupil radius, at least zero and less than one.
 #' @return Pupil settings for the `pupil` argument of [camera_lens()].
 #' @export
-#' @details The renderer samples the aperture directly using Gaussian thin-lens
+#' @details On a glass lens, the shape clips rays at the physical iris.
+#'   The render-time `aperture` is the diameter of the enclosing circle in mm.
+#'   Changing the shape reuses the fitted coefficients. Use `shape = "circle"`
+#'   to restore a round stop. A custom glass prescription needs a zero-radius
+#'   stop row. With multiple stops the mask applies at each stop.
+#'
+#'   Analytic models sample the aperture directly using Gaussian thin-lens
 #'   imaging with tilt and decentering. Focus distance is measured from the
 #'   film and must be at least four scaled focal lengths.
 #'
@@ -46,6 +52,11 @@
 #'   are 0 for a circle, 3 to 32 for polygons, -1 for a star, -2 for a heart
 #'   and -3 for a perforated plate. Set `squeeze_axis` in R.
 #' @examples
+#' # Clip out-of-focus lights with a six-blade iris in the telephoto.
+#' tele = camera_lens("telephoto", pupil = lens_pupil(shape = 6))
+#' # Reuse its glass calibration with a round opening.
+#' round_tele = camera_lens(tele, pupil = lens_pupil(shape = "circle"))
+#' # Analytic models also let you control swirl, framing and f-number.
 #' projector = camera_lens("projector-swirl-75", pupil = lens_pupil(swirl = 16))
 #' movement = camera_lens("tilt-shift-45",
 #'   pupil = lens_pupil(tilt = c(5, 0), shift = c(0, 2))
@@ -141,12 +152,33 @@ lens_pupil = function(
   )
 }
 
-#' @param profile An analytic lens profile.
+#' @param profile A glass or analytic lens profile.
 #' @param pupil Overrides from lens_pupil().
 #' @return The profile with the supplied pupil controls and full aperture.
 #' @keywords internal
 #' @noRd
 apply_lens_pupil = function(profile, pupil) {
+  if (profile$version != 3L) {
+    if (
+      !identical(names(pupil$settings), "shape") ||
+        !is.null(pupil$f_number) ||
+        !is.null(pupil$squeeze_axis)
+    ) {
+      stop(
+        "Use lens_pupil(shape = ...) for glass. Other controls require an analytic pupil.",
+        call. = FALSE
+      )
+    }
+    if (!any(profile$prescription[, 1] == 0)) {
+      stop(
+        "A shaped glass aperture requires a stop row with radius zero.",
+        call. = FALSE
+      )
+    }
+    shape = pupil$settings[["shape"]]
+    profile$iris_shape = if (shape != 0) shape
+    return(profile)
+  }
   profile$pupil[names(pupil$settings)] = pupil$settings
   if (!is.null(pupil$squeeze_axis)) {
     profile$squeeze_axis = pupil$squeeze_axis

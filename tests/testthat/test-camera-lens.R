@@ -13,6 +13,34 @@ test_that("camera_lens uses the catalog gate and preserves a saved calibration s
   expect_error(camera_lens(path, ghosts = list(samples = 32L)), "lens_ghosts")
 })
 
+test_that("glass iris edits preserve calibration, adapters and all other settings", {
+  original = camera_lens("split-petzval")
+  shaped = camera_lens(original, pupil = lens_pupil(shape = "hexagon"))
+  expect_identical(readRDS(shaped)$coefficients, readRDS(original)$coefficients)
+  expect_equal(attr(read_lens_prescription(shaped), "iris_shape"), 6)
+  scaled = camera_lens(shaped, focal_length = 105)
+  expect_equal(attr(read_lens_prescription(scaled), "iris_shape"), 6)
+  expect_identical(
+    readRDS(camera_lens(shaped, pupil = lens_pupil(shape = "round"))),
+    readRDS(original)
+  )
+  for (extra in list(
+    lens_pupil(shape = 3, swirl = 2),
+    lens_pupil(f_number = 4),
+    lens_pupil(squeeze_axis = "vertical")
+  )) {
+    expect_error(camera_lens(original, pupil = extra), "analytic pupil")
+  }
+  invalid = readRDS(shaped)
+  invalid$iris_shape = 2
+  saveRDS(invalid, shaped)
+  expect_error(read_lens_prescription(shaped), "iris shape")
+  invalid$iris_shape = 6
+  invalid$prescription = invalid$prescription[invalid$prescription[, 1] != 0, ]
+  saveRDS(invalid, shaped)
+  expect_error(read_lens_prescription(shaped), "missing aperture stop")
+})
+
 test_that("pupil overrides compose with focal length and a front attachment", {
   pupil = lens_pupil(
     shape = "heart",

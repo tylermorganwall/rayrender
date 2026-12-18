@@ -6,8 +6,8 @@
 #'   example film diagonal, full-open stop diameter (all lengths in mm), and
 #'   source file relative to the package's `extdata` directory, model, family,
 #'   visual description and reference. Creative IDs work directly as
-#'   `camera_description_file`. Customize an analytic model with [lens_pupil()]
-#'   or enable reflections on a glass model with [lens_ghosts()]. Mount a
+#'   `camera_description_file`. Set the aperture shape on any catalog model
+#'   with [lens_pupil()] or enable reflections on glass with [lens_ghosts()]. Mount a
 #'   front attachment with the `adapter` argument of [camera_lens()].
 #' @export
 #' @details The `petzval-portrait` folder under the installed package's

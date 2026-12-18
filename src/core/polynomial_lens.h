@@ -57,6 +57,7 @@ public:
   explicit PolynomialLens(pupil::PupilModel model, FrontAttachment filter)
       : attachment(filter), pupilModel(model) {}
   frontglass::GlassAttachment glassAdapter{};
+  float irisShape = 0; // Physical stop mask, using the analytic pupil shape codes.
   int adapterAxis = 0; // 0 = bare objective, 1 = horizontal squeeze, 2 = vertical squeeze
   std::shared_ptr<const GhostOptics> ghosts;
   bool HasAnalyticPupil() const { return pupilModel.squeeze > 0; }

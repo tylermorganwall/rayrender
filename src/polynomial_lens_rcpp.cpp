@@ -3,6 +3,14 @@
 #include "core/ghost_optics.h"
 #include <chrono>
 
+static float ReadIrisShape(const Rcpp::NumericMatrix &glass) {
+  if (!glass.hasAttribute("iris_shape")) return 0;
+  double shape = Rcpp::as<double>(glass.attr("iris_shape"));
+  if (shape != std::floor(shape) || shape < -3 || shape > 32 || shape == 1 || shape == 2)
+    Rcpp::stop("Invalid glass iris shape.");
+  return float(shape);
+}
+
 std::shared_ptr<const PolynomialLens> ReadPolynomialLens(Rcpp::NumericMatrix descriptor) {
   if (!descriptor.hasAttribute("polynomial_optics") && !descriptor.hasAttribute("pupil_optics"))
     return nullptr;
@@ -74,9 +82,10 @@ std::shared_ptr<const PolynomialLens> ReadPolynomialLens(Rcpp::NumericMatrix des
     for (int i = 0; i < input.nrow(); ++i)
       data[i][j] = input(i, j);
   auto lens = std::make_shared<PolynomialLens>(std::move(data), filter);
+  lens->irisShape = ReadIrisShape(descriptor);
   lens->glassAdapter = GhostOptics::ReadAttachment(descriptor);
   if (descriptor.hasAttribute("ghost_optics")) {
-    lens->ghosts = GhostOptics::Read(descriptor, descriptor.attr("ghost_optics"));
+    lens->ghosts = GhostOptics::Read(descriptor, descriptor.attr("ghost_optics"), lens->irisShape);
     // Older descriptors stored the assembly orientation only in the ghost fit.
     lens->adapterAxis = lens->ghosts->Axis();
   }
@@ -169,7 +178,7 @@ Rcpp::List fit_ghost_optics_rcpp(Rcpp::NumericMatrix glass, int axis, Rcpp::Nume
 // [[Rcpp::export]]
 Rcpp::NumericMatrix ghost_transfers_rcpp(Rcpp::NumericMatrix glass, Rcpp::List spec,
                                          Rcpp::NumericMatrix rays, int pair, double iris) {
-  auto model = GhostOptics::Read(glass, spec);
+  auto model = GhostOptics::Read(glass, spec, ReadIrisShape(glass));
   if (rays.ncol() != 4 || pair < 1 || size_t(pair) > model->PairCount())
     Rcpp::stop("Invalid ghost ray probe.");
   Rcpp::NumericMatrix result(rays.nrow(), 11);

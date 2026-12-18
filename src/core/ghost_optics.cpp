@@ -1,4 +1,5 @@
 #include "ghost_optics.h"
+#include "polynomial_lens.h"
 #include "../math/vec3.h"
 #include <algorithm>
 #include <limits>
@@ -203,6 +204,8 @@ bool GhostOptics::Trace(Pair pair, const Input &in, Output &out, double iris) co
     if (!s.after) {
       if (iris >= 0 && radius > iris)
         return false;
+      if (irisShape != 0 && iris > 0 && !pupil::pupil_mask(o[0]/iris, o[1]/iris, irisShape))
+        return false;
       out[5] = std::max(out[5], radius);
       continue;
     }
@@ -376,7 +379,8 @@ Rcpp::List GhostOptics::Fit() {
   return Rcpp::List::create(Rcpp::_["directory"] = directory, Rcpp::_["coefficients"] = data);
 }
 
-std::shared_ptr<const GhostOptics> GhostOptics::Read(Rcpp::NumericMatrix glass, Rcpp::List spec) {
+std::shared_ptr<const GhostOptics> GhostOptics::Read(Rcpp::NumericMatrix glass, Rcpp::List spec,
+                                                     float irisShape) {
   if (Rcpp::as<int>(spec["version"]) != 1)
     Rcpp::stop("Unknown ghost map version.");
   if (!glass.hasAttribute("front_glass") && spec.containsElementNamed("front_glass")) {
@@ -385,6 +389,12 @@ std::shared_ptr<const GhostOptics> GhostOptics::Read(Rcpp::NumericMatrix glass, 
   }
   auto model =
       std::make_shared<GhostOptics>(glass, Rcpp::as<int>(spec["axis"]), spec["coating_nm"]);
+  model->irisShape = irisShape;
+  // Ghost fits store only the largest radius across all iris crossings.
+  // A disc of radius 1/3 lies inside every nonpolygonal mask (including
+  // the sieve's central hole). Outside that core, trace each crossing.
+  if (irisShape != 0)
+    model->clearFraction = irisShape >= 3 ? std::cos(M_PI / irisShape) : 1.0 / 3;
   model->samples = Rcpp::as<int>(spec["samples"]);
   model->strength = Rcpp::as<double>(spec["strength"]);
   if (model->samples < 1 || !std::isfinite(model->strength) || model->strength < 0)
@@ -466,8 +476,9 @@ bool GhostOptics::Transfer(size_t p, const Input &in, const PreparedRay &prepare
     if (index >= 0) {
       const auto &fit = fits[index];
       out = evaluate(fit.c, prepared.basis);
+      double margin = 2 * fit.irisError + .002;
       if (std::abs(out[4] - 1) > 2 * fit.glassError + .002 &&
-          std::abs(out[5] - iris) > 2 * fit.irisError + .002) {
+          (out[5] > iris + margin || out[5] < iris * clearFraction - margin)) {
         fitted = true;
         for (int j : {0, 2}) {
           double rx = out[j] * prepared.flipX, ry = out[j + 1] * prepared.flipY;

@@ -28,7 +28,8 @@ public:
   using Input = std::array<double, 4>;
   using Output = std::array<double, 9>;
   GhostOptics(Rcpp::NumericMatrix glass, int axis, Rcpp::NumericVector coatings);
-  static std::shared_ptr<const GhostOptics> Read(Rcpp::NumericMatrix glass, Rcpp::List spec);
+  static std::shared_ptr<const GhostOptics> Read(Rcpp::NumericMatrix glass, Rcpp::List spec,
+                                                float irisShape);
   static frontglass::GlassAttachment ReadAttachment(Rcpp::NumericMatrix glass);
   Rcpp::List Fit();
   bool Transfer(size_t pair, const Input &input, double stop, Output &out, bool &fitted) const;
@@ -69,6 +70,8 @@ private:
   std::vector<FitCell> fits;
   frontglass::GlassAttachment attachment{};
   int axis, samples = 0;
+  float irisShape = 0;
+  double clearFraction = 1;
   double strength = 1, pupilRadius = 0;
 };
 #endif

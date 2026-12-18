@@ -1071,6 +1071,10 @@ bool RealisticCamera::TraceLensesFromScene(const Ray &rCamera,
     if (r2 > element.apertureRadius * element.apertureRadius) {
       return false;
     }
+    if (isStop && polynomial && polynomial->irisShape != 0 &&
+        !pupil::pupil_mask(pHit[0] / element.apertureRadius, pHit[1] / element.apertureRadius,
+                           polynomial->irisShape))
+      return false;
     rLens.o = pHit;
     
     // Update ray path for from-scene element interface interaction
@@ -1148,6 +1152,10 @@ bool RealisticCamera::TraceFilm(const Ray &rCamera, Ray *rOut, LensProbe *probe)
     if ((!measure || !probe->stopOnly) && r2 > element.apertureRadius * element.apertureRadius) {
       return false;
     }
+    if (isStop && polynomial && polynomial->irisShape != 0 &&
+        !pupil::pupil_mask(pHit[0] / element.apertureRadius, pHit[1] / element.apertureRadius,
+                           polynomial->irisShape))
+      return false;
     rLens.o = pHit;
     
     // Update ray path for element interface interaction
@@ -2046,7 +2054,7 @@ void ExportWavefrontCamera(RayCamera &source, WFCamera &out, std::vector<WFVecto
                       float(cam->polynomial->adapterAxis), mm, float(cam->LensFrontZ()+mm*ghost::adapter_length())});
       data.push_back({float(m.kind), m.size, m.magnification, m.deviation});
       const auto &g = cam->polynomial->glassAdapter;
-      data.push_back({float(m.facets), g.index, 0, 0});
+      data.push_back({float(m.facets), g.index, cam->polynomial->irisShape, 0});
       if (g.index) {
         data.push_back({g.front,g.back,g.thickness,g.gap});
         data.push_back({g.radius,float(g.facets),g.slope,g.angle});

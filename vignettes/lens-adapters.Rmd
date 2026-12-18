@@ -140,11 +140,26 @@ recalibrates a glass objective.
 | `film_size` | The film diagonal in mm for calibration. New catalog lenses use the diagonal in `camera_lenses_available()`. Set the actual diagonal again at render time. |
 | `focal_distance` | The focus distance in metres. At render time the camera changes film-to-lens spacing. |
 | `aperture` in `render_scene()` | The diameter of the iris opening in mm. |
-| `pupil` | The opening, ray directions and transmission of an analytic lens. |
+| `pupil` | The opening on any catalog lens, plus ray directions and transmission on analytic lenses. |
 | `adapter` | One attachment in front of the objective. |
 | `ghosts` | The optional reflected-light pass for a glass lens. |
 
 ## Customize a pupil
+
+Give a telephoto a six-blade iris to turn small defocused lights into hexagons.
+The stop stays at its prescribed position inside the glass. The render-time
+`aperture` sets the diameter of the circle around the blades in millimetres.
+The corners can look clipped at the edge of the image where the barrel blocks
+some rays. The smaller open area also lets less light through.
+
+```{r glass-pupil}
+tele = camera_lens("telephoto", pupil = lens_pupil(shape = 6))
+round_tele = camera_lens(tele, pupil = lens_pupil(shape = "circle"))
+```
+
+Both files share the same fitted coefficients. Glass lenses also accept
+`"star"`, `"heart"` and `"sieve"`. The renderer checks the mask at each iris
+crossing on reflected paths as well.
 
 An analytic lens lets you design the opening directly. Start with a round
 85 mm lens and change two settings. The heart shape is easiest to see near
@@ -160,9 +175,9 @@ polygon = camera_lens(heart, pupil = lens_pupil(shape = 7))
 
 The second call changes the opening to a seven-sided polygon. It keeps the
 swirl and the split attachment. Use `?lens_pupil` for the shape names and
-controls for tilt, shift, squeeze, aberrations and transmission. A glass lens
-such as `"petzval"` takes its pupil from the optical prescription. For a
-Petzval-style analytic model, choose `"petzval-vortex-85"`.
+controls for tilt, shift, squeeze, aberrations and transmission. To adjust
+those additional controls on a Petzval-style analytic model, choose
+`"petzval-vortex-85"`.
 
 # Where does the focus go?
 
