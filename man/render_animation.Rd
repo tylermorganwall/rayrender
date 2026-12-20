@@ -59,7 +59,12 @@ render_animation(
   return_frames = NULL,
   async_write = TRUE,
   screen_text = NULL,
-  screen_line = NULL
+  screen_line = NULL,
+  aperture = NULL,
+  f_number = NULL,
+  focal_length = NULL,
+  camera_flip_x = FALSE,
+  shutter_speed = NULL
 )
 }
 \arguments{
@@ -85,12 +90,15 @@ directories) and re-installing this package from source.}
 
 \item{camera_description_file}{Default `NA`. A photographic lens ID from \code{\link{camera_lenses_available}},
 a lens description file, or a profile from \code{\link{camera_lens}}
-(including optional reflections).}
+(including optional reflections). Glass IDs use a polynomial profile fitted
+once per session. Pass the original four-column file path for direct
+surface tracing. Explicit camera arguments replace individual settings
+on a stored camera and retain the remaining pose and lens settings.}
 
 \item{camera_scale}{Default `1`. Amount to scale the camera up or down in size. Use this rather than scaling a
 scene.}
 
-\item{iso}{Default `100`. Camera exposure.}
+\item{iso}{Default `100`. ISO sensitivity. Doubling this value doubles linear exposure.}
 
 \item{film_size}{Default `22`, in `mm` (scene units in `m`. Size of the film if using a realistic camera, otherwise
 ignored.}
@@ -157,8 +165,11 @@ otherwise specified.}
 tone mapping. Use `FALSE` to disable glow, a positive number to adjust its
 strength, or a matrix to supply a custom kernel.}
 
-\item{parallel}{Default `FALSE`. If `TRUE`, it will use all available cores to render the image
-(or the number specified in `options("cores")` if that option is not `NULL`).}
+\item{parallel}{Default `TRUE`. Use multiple CPU workers for rendering,
+including lens ghosts. Set the worker count with `options(cores = 8)`.
+If unset, rayrender uses `getOption("Ncpus")` or the detected core count.
+`FALSE` limits CPU rendering to one worker. Use `integrator_type = "nee"`
+to select the CPU even when Metal is available.}
 
 \item{bvh_type}{Default `"sah"`, "surface area heuristic". Method of building the bounding volume
 hierarchy. Options are `"sah"`, `"equal"`, `"hlbvh"` (parallel CPU construction)
@@ -226,10 +237,11 @@ Zero-width intervals sample time plus the given offset.
 With times, NULL freezes each requested scene time. Explicit legacy shutter
 controls conflict with times. Moving perspective, orthographic, and panoramic
 cameras sample authored keys within the exposure; projection changes are
-cuts at the next key. Moving physical cameras support exact rigid exposure with
-constant aperture and focus. Varying physical optics require zero-width
-snapshots. Equal nonzero offsets sample optics at time plus that offset.
-Geometry is compiled once for the output sequence.
+cuts at the next key. Physical cameras with fixed optics sample rigid
+motion per ray. For a changing focus, aperture, zoom or ISO the renderer
+splits the sample budget over up to eight timed optical configurations,
+builds the scene once per output frame and integrates linear radiance.
+Equal offsets take a snapshot at the requested time plus that offset.
 Physical lens cameras use unit exposure weighting with explicit times;
 offsets select poses and ISO controls brightness. Legacy weighting is unchanged.}
 
@@ -263,6 +275,21 @@ text size stays fixed in pixels and the specified occlusion mode is preserved.}
 \item{screen_line}{Default `NULL`. Screen-space lines created with `screen_line()`,
 or a list of line specifications. Endpoints are projected for each frame;
 line width stays fixed in pixels and the specified occlusion mode is preserved.}
+
+\item{aperture}{Default `NULL`. Override the motion's aperture, in mm for a lens.}
+
+\item{f_number}{Default `NULL`. Working f-number for a photographic lens,
+measured at infinity before front attachments. Use either this or
+`aperture`. A lower value requires a wider entrance pupil.}
+
+\item{focal_length}{Default `NULL`. Focal length in mm. The zoom ID moves
+its lens groups. Other glass designs scale uniformly. A motion track
+accepts one value per row for focal length, f-number and ISO.}
+
+\item{camera_flip_x}{Default `FALSE`. Mirror the camera horizontally.}
+
+\item{shutter_speed}{Default `NULL`. Override the fraction of frame motion
+sampled by a legacy shutter using its reciprocal.}
 }
 \value{
 Invisibly, a list of frame results. Retained frames are image arrays;

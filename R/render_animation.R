@@ -38,10 +38,13 @@ animation_default_plot_scene = function(
 #' The total number of samples in this case will be the product of the two numbers.
 #' @param camera_description_file Default `NA`. A photographic lens ID from \code{\link{camera_lenses_available}},
 #' a lens description file, or a profile from \code{\link{camera_lens}}
-#' (including optional reflections).
+#' (including optional reflections). Glass IDs use a polynomial profile fitted
+#' once per session. Pass the original four-column file path for direct
+#' surface tracing. Explicit camera arguments replace individual settings
+#' on a stored camera and retain the remaining pose and lens settings.
 #' @param camera_scale Default `1`. Amount to scale the camera up or down in size. Use this rather than scaling a
 #' scene.
-#' @param iso Default `100`. Camera exposure.
+#' @param iso Default `100`. ISO sensitivity. Doubling this value doubles linear exposure.
 #' @param film_size Default `22`, in `mm` (scene units in `m`. Size of the film if using a realistic camera, otherwise
 #' ignored.
 #' @param min_variance Default `0`. Minimum acceptable variance for a block of pixels for the
@@ -75,6 +78,16 @@ animation_default_plot_scene = function(
 #' @param shutteropen Default `0`. Time at which the shutter is open. Only affects moving objects.
 #' @param shutterclose Default `1`. Time at which the shutter is open. Only affects moving objects.
 #' @param camera_motion_blur Default `FALSE`. Whether to blur camera movement over the shutter interval.
+#' @param f_number Default `NULL`. Working f-number for a photographic lens,
+#'   measured at infinity before front attachments. Use either this or
+#'   `aperture`. A lower value requires a wider entrance pupil.
+#' @param focal_length Default `NULL`. Focal length in mm. The zoom ID moves
+#'   its lens groups. Other glass designs scale uniformly. A motion track
+#'   accepts one value per row for focal length, f-number and ISO.
+#' @param aperture Default `NULL`. Override the motion's aperture, in mm for a lens.
+#' @param camera_flip_x Default `FALSE`. Mirror the camera horizontally.
+#' @param shutter_speed Default `NULL`. Override the fraction of frame motion
+#'   sampled by a legacy shutter using its reciprocal.
 #' @param focal_distance Default `NULL`, automatically set to the `lookfrom-lookat` distance unless
 #' otherwise specified.
 #' @param ortho_dimensions Default `c(1,1)`. Width and height of the orthographic camera. Will only be used if `fov = 0`.
@@ -99,8 +112,11 @@ animation_default_plot_scene = function(
 #' @param plot_scene Default `TRUE`. Whether to plot the rendered scene. If
 #' `preview = TRUE` and `filename` is omitted, this defaults to `FALSE` so the
 #' animation runs through the preview window.
-#' @param parallel Default `FALSE`. If `TRUE`, it will use all available cores to render the image
-#'  (or the number specified in `options("cores")` if that option is not `NULL`).
+#' @param parallel Default `TRUE`. Use multiple CPU workers for rendering,
+#'   including lens ghosts. Set the worker count with `options(cores = 8)`.
+#'   If unset, rayrender uses `getOption("Ncpus")` or the detected core count.
+#'   `FALSE` limits CPU rendering to one worker. Use `integrator_type = "nee"`
+#'   to select the CPU even when Metal is available.
 #' @param bvh_type Default `"sah"`, "surface area heuristic". Method of building the bounding volume
 #' hierarchy. Options are `"sah"`, `"equal"`, `"hlbvh"` (parallel CPU construction)
 #' and `"metal"` (Metal GPU construction, CPU traversal). See [render_scene()] for
@@ -146,10 +162,11 @@ animation_default_plot_scene = function(
 #'   With times, NULL freezes each requested scene time. Explicit legacy shutter
 #'   controls conflict with times. Moving perspective, orthographic, and panoramic
 #'   cameras sample authored keys within the exposure; projection changes are
-#'   cuts at the next key. Moving physical cameras support exact rigid exposure with
-#'   constant aperture and focus. Varying physical optics require zero-width
-#'   snapshots. Equal nonzero offsets sample optics at time plus that offset.
-#'   Geometry is compiled once for the output sequence.
+#'   cuts at the next key. Physical cameras with fixed optics sample rigid
+#'   motion per ray. For a changing focus, aperture, zoom or ISO the renderer
+#'   splits the sample budget over up to eight timed optical configurations,
+#'   builds the scene once per output frame and integrates linear radiance.
+#'   Equal offsets take a snapshot at the requested time plus that offset.
 #'   Physical lens cameras use unit exposure weighting with explicit times;
 #'   offsets select poses and ISO controls brightness. Legacy weighting is unchanged.
 #' @param return_frames Default `NULL`. Whether to retain rendered image arrays
@@ -315,8 +332,23 @@ render_animation = function(
   return_frames = NULL,
   async_write = TRUE,
   screen_text = NULL,
-  screen_line = NULL
+  screen_line = NULL,
+  aperture = NULL,
+  f_number = NULL,
+  focal_length = NULL,
+  camera_flip_x = FALSE,
+  shutter_speed = NULL
 ) {
+  if (!is.null(shutter_speed)) {
+    validate_shutter_speed(shutter_speed)
+  }
+  if (
+    !is.logical(camera_flip_x) ||
+      length(camera_flip_x) != 1L ||
+      is.na(camera_flip_x)
+  ) {
+    stop("camera_flip_x must be a single TRUE/FALSE value.")
+  }
   saved_call = saved_scene_render_call(
     scene,
     names(as.list(match.call())[-1L]),
@@ -359,7 +391,8 @@ render_animation = function(
     shutter_offsets,
     !missing(shutteropen) ||
       !missing(shutterclose) ||
-      !missing(camera_motion_blur)
+      !missing(camera_motion_blur) ||
+      !is.null(shutter_speed)
   )
   if (!is.logical(camera_motion_blur) || length(camera_motion_blur) != 1) {
     stop("camera_motion_blur must be a single TRUE/FALSE value.")
@@ -384,6 +417,8 @@ render_animation = function(
     shutteropen = !missing(shutteropen),
     shutterclose = !missing(shutterclose),
     camera_motion_blur = !missing(camera_motion_blur),
+    camera_flip_x = !missing(camera_flip_x),
+    shutter_speed = !is.null(shutter_speed),
     filename = filename_supplied
   )
   metadata_overrides = list(
@@ -394,6 +429,8 @@ render_animation = function(
     shutteropen = shutteropen,
     shutterclose = shutterclose,
     camera_motion_blur = camera_motion_blur,
+    camera_flip_x = camera_flip_x,
+    shutter_speed = shutter_speed,
     filename = filename
   )
 
@@ -410,7 +447,8 @@ render_animation = function(
         filename = if (filename_supplied) filename else NA_character_,
         camera_description_file = camera_description_file,
         camera_scale = camera_scale,
-        iso = iso,
+        camera_flip_x = camera_flip_x,
+        shutter_speed = if (is.null(shutter_speed)) 2 else shutter_speed,
         film_size = film_size,
         shutteropen = shutteropen,
         shutterclose = shutterclose,
@@ -427,7 +465,7 @@ render_animation = function(
       lookat = c(0, 0, 0),
       camera_up = c(0, 1, 0),
       fov = 20,
-      aperture = 0.1,
+      aperture = NULL,
       focal_distance = NULL,
       ortho_dimensions = c(1, 1),
       filename = if (scene_camera_available) {
@@ -439,7 +477,7 @@ render_animation = function(
       },
       camera_description_file = camera_description_file,
       camera_scale = camera_scale,
-      iso = iso,
+      iso = iso[1],
       film_size = film_size,
       shutteropen = shutteropen,
       shutterclose = shutterclose,
@@ -460,6 +498,19 @@ render_animation = function(
     )
   }
 
+  cameras = lapply(
+    cameras,
+    override_camera_motion,
+    values = list(
+      ortho_dimensions = ortho_dimensions,
+      focal_distance = focal_distance,
+      aperture = aperture,
+      f_number = f_number,
+      focal_length = focal_length,
+      iso = iso
+    ),
+    supplied = names(as.list(match.call())[-1L])
+  )
   if (!is.null(times)) {
     cameras = lapply(
       cameras,
@@ -469,6 +520,7 @@ render_animation = function(
       shutter_offsets = timing$offsets
     )
   }
+  cameras = lapply(cameras, resolve_camera_optics)
   if (length(cameras) > 1) {
     validate_camera_output_filenames(
       cameras,
@@ -740,6 +792,12 @@ render_animation_camera = function(
 
   camera_info = scene_list$camera_info
   camera_info$shutter_offsets = camera$shutter_offsets
+  if (!is.null(camera$frame_lenses)) {
+    camera_info$frame_lenses = lapply(
+      camera$frame_lenses,
+      read_lens_prescription
+    )
+  }
   camera_info$authored_cameras = list(camera$authored_motion)
   camera_motion$track_index = rep(1L, nrow(camera_motion))
   scene_info = scene_list$scene_info
@@ -783,6 +841,35 @@ render_animation_camera = function(
     verbose
   )
   on.exit(writer$close(), add = TRUE)
+  if (isTRUE(camera$variable_exposure)) {
+    frames = lapply(frame_range, function(i) {
+      image = render_optical_exposure(
+        camera,
+        i,
+        processed_scene,
+        camera_info,
+        scene_info,
+        render_info
+      )
+      output = writer$process(
+        image,
+        render_info$debug_channel,
+        filename_str[i],
+        tonemap,
+        bloom,
+        transparent_background,
+        write_file,
+        plot_scene
+      )
+      attr(output, "wavefront") = attr(image, "wavefront")
+      if (isFALSE(return_frames) || (is.null(return_frames) && write_file)) {
+        if (write_file) filename_str[i] else NA_character_
+      } else {
+        output
+      }
+    })
+    return(invisible(writer$finish(frames)))
+  }
   rgb_mat = render_animation_rcpp(
     scene = processed_scene,
     camera_info = camera_info,

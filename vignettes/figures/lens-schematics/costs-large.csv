@@ -1,0 +1,11 @@
+"trial","id","build_ms","frame_ms","bytes","read_ms"
+1,"polynomial_large",1803,5130,16954698,122
+1,"trace_large",55,5807,234585,1
+2,"trace_large",58,5847,234585,2
+2,"polynomial_large",1821,5376,16954698,118
+3,"polynomial_large",1771,5227,16954698,116
+3,"trace_large",57,5534,234585,2
+4,"trace_large",53,5464,234585,1
+4,"polynomial_large",1741,4928,16954698,111
+5,"polynomial_large",1734,4915,16954698,109
+5,"trace_large",52,5472,234585,1

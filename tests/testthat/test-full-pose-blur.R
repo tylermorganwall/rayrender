@@ -37,12 +37,7 @@ test_that("native full-pose blur integrates independent node, skin and morph cli
       )
     } else {
       read_gltf(
-        system.file(
-          "animation",
-          "fixtures",
-          paste0("deform-", kind, ".glb"),
-          package = "rayrender"
-        ),
+        deformation_fixture(kind, "glb"),
         material = light("white", intensity = 1)
       )
     }
@@ -291,12 +286,7 @@ test_that("full-pose still, timeline and camera batches share camera and lightin
 test_that("Metal full-pose exposures refit resident geometry and match CPU integration", {
   withr::local_options(rayrender.benchmark_timing = TRUE, cores = 2L)
   asset = read_gltf(
-    system.file(
-      "animation",
-      "fixtures",
-      "deform-combined.glb",
-      package = "rayrender"
-    ),
+    deformation_fixture("combined", "glb"),
     material = light("white", intensity = 1)
   )
   scene = add_object(

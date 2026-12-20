@@ -21,13 +21,15 @@ edge = "#25685F"
 ray = "#BD602C"
 green = "#4B897C"
 #' @param id Output image basename.
-#' @return An open graphics device in 480 by 267 plotting coordinates.
+#' @param width Default `480`. Plate width in plotting coordinates.
+#' @param height Default `267`. Plate height in plotting coordinates.
+#' @return An open graphics device at double the plotting resolution.
 #' @keywords internal
-start_plate = function(id) {
+start_plate = function(id, width = 480, height = 267) {
   grDevices::png(
     file.path(out, paste0(id, ".png")),
-    width = 960,
-    height = 534,
+    width = 2 * width,
+    height = 2 * height,
     res = 144,
     bg = paper
   )
@@ -40,7 +42,7 @@ start_plate = function(id) {
     fg = ink
   )
   plot.new()
-  plot.window(c(0, 480), c(0, 267))
+  plot.window(c(0, width), c(0, height))
 }
 #' @param x,y Label position in plate coordinates.
 #' @param s Label text.
@@ -71,31 +73,61 @@ sag = function(r, h) {
   }
   h^2 / (r + sign(r) * sqrt(pmax(0, r^2 - h^2)))
 }
+#' @param split Split-field descriptor in mm and diopters.
+#' @return A split diopter in the same field order as the other ideal plates.
+#' @keywords internal
+split_plate = function(split) {
+  c(
+    kind = 1,
+    split[c("power", "angle", "offset")],
+    size = 0,
+    distance = split[["distance"]],
+    magnification = 1,
+    deviation = 0,
+    facets = 0
+  )
+}
 # Trace a meridional collimated ray from the scene through the full-open prescription.
 #' @param lens Four-column prescription in scene-to-sensor order.
 #' @param z Axial surface vertices in mm.
 #' @param start Incident ray's axial position in mm.
 #' @param height Incident ray's meridional height in mm.
 #' @param sensor Paraxial infinity-focus film position in mm.
-#' @param split Default `NULL`. Optional split-field descriptor in mm and diopters.
+#' @param plate Default `NULL`. Ideal front attachment settings.
+#' @param angle Default `0`. Section angle in degrees from positive x.
+#' @param slope Default `0`. Incident height change per axial mm.
+#' @param facet Default `0`. Axial rise per mm of the selected entrance facet.
 #' @return A matrix of axial coordinates and heights, or NULL for a blocked ray.
 #' @keywords internal
-trace_fan = function(lens, z, start, height, sensor, split = NULL) {
+trace_fan = function(
+  lens,
+  z,
+  start,
+  height,
+  sensor,
+  plate = NULL,
+  angle = 0,
+  slope = 0,
+  facet = 0
+) {
   pos = c(start, height)
   path = matrix(pos, ncol = 2)
-  d = c(1, 0)
   n = 1
-  if (!is.null(split)) {
-    pos[1] = -split[["distance"]]
-    path = rbind(path, pos)
-    if (height >= split[["offset"]]) {
-      d[2] = -split[["power"]] * (height - split[["offset"]]) / 1000
-      d = d / sqrt(sum(d^2))
-    }
+  if (!is.null(plate)) {
+    plane = -plate[["distance"]]
+    h = height + slope * (plane - start)
+    hit = diagram_plate(plate, angle, h, slope)
+    pos = c(plane, hit[1])
+    slope = hit[2]
+    path = rbind(path, c(plane, h), pos)
   }
+  d = c(1, slope) / sqrt(1 + slope^2)
   for (i in seq_len(nrow(lens))) {
     r = lens[i, 1]
-    if (r == 0) {
+    if (i == 1 && facet != 0) {
+      t = (z[i] + facet * pos[2] - pos[1]) / (d[1] - facet * d[2])
+      normal = c(-1, facet) / sqrt(1 + facet^2)
+    } else if (r == 0) {
       t = (z[i] - pos[1]) / d[1]
       normal = c(-1, 0)
     } else {
@@ -142,6 +174,9 @@ glass_plate = function(id, profile, film) {
   z = c(0, head(cumsum(lens[, 2]), -1))
   sensor = tail(z, 1) + profile$optics[["back_focus"]]
   split = profile$split_diopter
+  if (!is.null(split)) {
+    split = split_plate(split)
+  }
   start = if (is.null(split)) {
     -max(7, .12 * sensor)
   } else {
@@ -525,7 +560,13 @@ adapter_plate = function(id, descriptor) {
     g = descriptor$front_glass
     cylinder = !is.null(descriptor$adapter_axis)
     if (cylinder) {
-      section = cylindrical_surfaces()
+      section = cylindrical_surfaces(
+        if (is.null(descriptor$adapter_squeeze)) {
+          1.5
+        } else {
+          descriptor$adapter_squeeze
+        }
+      )
       powered = if (descriptor$adapter_axis == 1) "x" else "y"
       kind = "meridian"
       angle = if (powered == "x") 0 else pi / 2
@@ -677,16 +718,19 @@ adapter_plate = function(id, descriptor) {
     label(205, 91, sprintf("%+.2f D in green", p[["power"]]), .9, col = muted)
   }
 }
-catalog = camera_lenses_available()
-for (i in seq_len(nrow(catalog))) {
-  s = catalog[i, ]
-  profile = readRDS(camera_lens(s$lens, film_size = s$film_size))
-  if (is.null(profile$pupil)) {
-    glass_plate(s$lens, profile, s$film_size)
-  } else {
-    pupil_plate(s, profile)
+source("vignettes/scripts/attachment-sections.R", local = TRUE)
+if (!"--sections-only" %in% commandArgs(trailingOnly = TRUE)) {
+  catalog = camera_lenses_available()
+  for (i in seq_len(nrow(catalog))) {
+    s = catalog[i, ]
+    profile = readRDS(camera_lens(s$lens, film_size = s$film_size))
+    if (is.null(profile$pupil)) {
+      glass_plate(s$lens, profile, s$film_size)
+    } else {
+      pupil_plate(s, profile)
+    }
   }
-}
-for (id in names(adapters)[!vapply(adapters, is.null, logical(1))]) {
-  adapter_plate(id, adapters[[id]])
+  for (id in names(adapters)[!vapply(adapters, is.null, logical(1))]) {
+    adapter_plate(id, adapters[[id]])
+  }
 }

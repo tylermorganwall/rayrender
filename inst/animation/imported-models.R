@@ -3,10 +3,10 @@ imported_models_scene = function() {
   file = system.file(
     "animation",
     "fixtures",
-    "rigid.glb",
-    package = "rayrender"
+    "rigid.gltf",
+    package = "rayrender",
+    mustWork = TRUE
   )
-  stopifnot(nzchar(file))
   asset = animation_read_gltf(file, material = diffuse("#e9a23b"))
   first = animation_model_instance(
     asset,

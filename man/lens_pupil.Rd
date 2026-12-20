@@ -3,7 +3,7 @@
 \name{lens_pupil}
 \alias{lens_pupil}
 \alias{pupil}
-\title{Set the aperture shape or customize an analytic pupil}
+\title{Set a photographic lens aperture, movement and transmission}
 \usage{
 lens_pupil(
   shape = NULL,
@@ -17,25 +17,33 @@ lens_pupil(
   curvature = NULL,
   spherical = NULL,
   apodization = NULL,
-  obstruction = NULL
+  obstruction = NULL,
+  rotation = NULL,
+  blade_curvature = NULL,
+  mask = NULL
 )
 }
 \arguments{
 \item{shape}{Default \code{NULL}. Use \code{"circle"} (or \code{"round"}), \code{"triangle"},
 \code{"diamond"}, \code{"hexagon"}, \code{"star"}, \code{"heart"} or \code{"sieve"}. An integer
-from 3 to 32 gives a regular polygon with that many sides.}
+from 3 to 32 gives a regular polygon with that many sides. A numeric
+matrix sets a transmission mask on a round opening.}
 
-\item{f_number}{Default \code{NULL}. Positive full-open f-number. The aperture
-diameter in mm equals the focal length in mm divided by this number.}
+\item{f_number}{Default \code{NULL}. Positive f-number. Sets the full opening on
+analytic models. For glass this selects the default working stop using
+the entrance pupil of the objective. An explicit render aperture wins.}
 
-\item{tilt}{Default \code{NULL}. Horizontal and vertical lens-normal angles in
+\item{tilt}{Default \code{NULL}. Horizontal and vertical lens-normal angles
+(sensor-normal angles on glass) in
 degrees, each between -20 and 20. Use \code{c(0, 0)} to level the focus plane.}
 
 \item{shift}{Default \code{NULL}. Horizontal and vertical optical-center offsets
 in mm at unit camera scale. Shift reframes the image with a level camera.}
 
 \item{squeeze}{Default \code{NULL}. Anamorphic squeeze from 1 to 3. Output has
-square pixels and is already desqueezed.}
+square pixels and is already desqueezed. On glass a factor above one
+mounts a physical front converter. Use \code{\link[=lens_adapter_anamorphic]{lens_adapter_anamorphic()}} in
+an adapter list to combine it with other optics.}
 
 \item{squeeze_axis}{Default \code{NULL}. Direction of optical squeeze. Use
 \code{"vertical"} for horizontal oval bokeh or \code{"horizontal"} for vertical ovals.
@@ -45,7 +53,9 @@ or multiply it by the horizontal squeeze.}
 \item{swirl}{Default \code{NULL}. Strength of tangential off-axis bokeh from 0
 to 30. Higher settings narrow the pupil in the radial direction.}
 
-\item{vignette}{Default \code{NULL}. Nonnegative displacement of a second circular
+\item{vignette}{Default \code{NULL}. On glass, the distance to a second clear
+opening beyond the iris in full-open stop radii. On analytic models,
+nonnegative displacement of a second circular
 stop at the film corner, in units of the full pupil radius.}
 
 \item{curvature}{Default \code{NULL}. Signed fractional change in optical power
@@ -59,6 +69,16 @@ coefficient for the squared pupil radius. Higher values soften the rim.}
 
 \item{obstruction}{Default \code{NULL}. Opaque central radius as a fraction of
 the full pupil radius, at least zero and less than one.}
+
+\item{rotation}{Default \code{NULL}. Rotate the opening and mask in degrees
+counterclockwise in the stop plane.}
+
+\item{blade_curvature}{Default \code{NULL}. Round a polygon from straight blades
+(0) to a circle (1).}
+
+\item{mask}{Default \code{NULL}. Numeric matrix of transmission values from
+0 to 1, sampled bilinearly across the opening. Row one is the top.
+A constant matrix of ones clears a previous mask.}
 }
 \value{
 Pupil settings for the \code{pupil} argument of \code{\link[=camera_lens]{camera_lens()}}.
@@ -66,8 +86,9 @@ Pupil settings for the \code{pupil} argument of \code{\link[=camera_lens]{camera
 \description{
 Use \code{pupil = lens_pupil(...)} in \code{\link[=camera_lens]{camera_lens()}} to change the shape of
 defocused highlights on any lens in \code{\link[=camera_lenses_available]{camera_lenses_available()}}. The
-\code{"analytic pupil"} models also support the remaining controls for focus,
-framing and transmission. Each \code{NULL} keeps the preset or saved value.
+glass prescriptions support physical stop masks, sensor movements and
+transmission. Swirl, field curvature and spherical aberration are authored
+only on analytic lenses. Each \code{NULL} keeps the preset or saved value.
 }
 \details{
 On a glass lens, the shape clips rays at the physical iris.

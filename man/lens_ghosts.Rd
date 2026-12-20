@@ -9,12 +9,15 @@ lens_ghosts(
   samples = 4096L,
   strength = 1,
   coating_nm = 0,
-  method = "polynomial"
+  method = "polynomial",
+  sensor_reflectance = 0,
+  reconstruction = "adaptive"
 )
 }
 \arguments{
-\item{samples}{Default \code{4096L}. Average entrance pupil samples per light per frame.
-Bright sources receive a larger share. Increase this for smoother ghosts.}
+\item{samples}{Default \code{4096L}. Average entrance pupil samples per light for
+a frame. Bright sources receive a larger share. A deferred preview or
+paused timeline keeps sampling beyond this budget while the view is fixed.}
 
 \item{strength}{Default \code{1}. Nonnegative multiplier on ghost irradiance.
 Zero isolates the direct image with the same adapter and framing.}
@@ -29,15 +32,29 @@ Count four extra surfaces for \code{\link[=lens_adapter_anamorphic]{lens_adapter
 \item{method}{Default \code{"polynomial"}. Fit local sparse cubic transfers
 per reflecting pair. Use \code{"trace"} to trace every path through the surfaces
 as an optical reference.
-A faceted glass prism always uses surface tracing.}
+Stacks and faceted prisms use exact tracing. A transmission matrix,
+obstruction, apodization or extra vignette stop also requires exact
+tracing to evaluate the transmission at each iris crossing.}
+
+\item{sensor_reflectance}{Default \code{0}. Fraction of incident light reflected
+specularly by the active sensor area. Supply a number from 0 to 1 or
+three fractions in red, green, blue order. A positive value adds one
+sensor-to-glass path per refracting interface. Zero keeps glass pairs only.}
+
+\item{reconstruction}{Default \code{"adaptive"}. Smooth the accumulated ghost
+image with a filter that narrows as more rays reach the entrance pupil.
+Use \code{"wavelet"} to reduce grain and broad blotches while retaining
+narrow streaks, or \code{"bilinear"} to see the original four-pixel splats. This setting
+applies to both the preview and the final image, independently of scene
+denoising. Changing it reuses the optical fit.}
 }
 \value{
 Ghost settings for the \code{ghosts} argument of \code{\link[=camera_lens]{camera_lens()}}.
 }
 \description{
-Pass these settings to \code{ghosts} in \code{\link[=camera_lens]{camera_lens()}}. Each ghost path
-reflects at two surfaces before reaching the sensor. The renderer adds the
-reflected light to the linear image. Set \code{bloom = FALSE} to isolate the effect.
+Pass these settings to \code{ghosts} in \code{\link[=camera_lens]{camera_lens()}}. Each light sample
+contributes through every eligible pair of reflecting surfaces. The renderer
+adds the surviving paths in linear light. Set \code{bloom = FALSE} to isolate them.
 }
 \details{
 Use \code{ghosts = TRUE} to enable the defaults for a new glass lens.
@@ -45,6 +62,25 @@ On a saved profile, only explicitly supplied settings change. Coatings
 stay with the surfaces when rotating or removing an attachment. New
 surfaces default to bare glass. Use \code{lens_ghosts(strength = 0)} to mute
 reflections while retaining a fit, or \code{ghosts = FALSE} to remove it.
+
+With N refracting surfaces the renderer evaluates N(N - 1)/2 glass pairs.
+The Petzval has seven interfaces and 21 pairs. With the four-surface
+anamorphic converter there are 55 pairs, including 28 between the groups.
+The aperture stop clips each crossing and contributes no reflecting face.
+Some paths miss the sensor or overlap other ghosts.
+
+With a single anamorphic converter, the front cylinder moves with
+focus. The renderer traces incoming rays through that element and
+uses the position and direction at the rear cylinder to evaluate
+fits for the stationary glass. Paths reflecting in the moving element
+use surface tracing at the current spacing. Older saved anamorphic
+profiles use surface tracing until resaved with \code{\link[=camera_lens]{camera_lens()}}.
+
+For a sensor reflection, light first hits the finite, tilted and shifted
+sensor, reflects back to a glass interface and returns to the sensor.
+The renderer traces these paths through the surfaces at the current focus
+even with \code{method = "polynomial"}. The setting leaves direct exposure and
+the saved glass fits unchanged. It models a single flat reflective plane.
 
 Aperture, focus, camera scale, exposure and light positions can change
 between frames. Fits
@@ -60,14 +96,47 @@ format has a single refractive index per surface.
 The pass samples point/spot/projection lights, emissive surface lights
 and explicit infinite lights from the front element, including outside the
 direct field of view. Surface visibility is sampled across the pupil.
-It uses the frame pose, preserves scene alpha, and runs on the CPU for
-both CPU and Metal output. It models geometric ghosts. Diffraction,
-volume attenuation, shutter-integrated ghost motion, and indirect illumination
+It samples the camera and moving emitters across the shutter interval
+and preserves scene alpha. It models geometric ghosts. Diffraction,
+volume attenuation and indirect illumination
 require additional light paths. The direct camera uses rayrender's usual
 transmission weighting. Coatings control the reflected pass.
 
-The sideways adapter is a synthetic Galilean pair. The independent
-\code{extdata/petzval-portrait/ghost-bench.R} example traces its glass surfaces.
+CPU ghost tracing uses the renderer's \code{parallel} setting and worker
+count (for example, \code{options(cores = 8)}). Use \code{integrator_type = "nee"}
+for CPU rendering. With \code{integrator_type = "metal"}, or when \code{"auto"}
+selects Metal, the GPU evaluates fitted and traced glass pairs in single
+precision. The CPU handles visibility, rechecks numerically ambiguous
+rays and adds the contributions in sample order.
+
+Custom pupils, stacked or faceted attachments, sensor reflections and
+unavailable Metal resources use the CPU. For a Metal request, inspect
+\code{attr(frame, "wavefront")$ghost_backend} on the returned image for
+\code{"metal"}, \code{"cpu"} or \code{"mixed"} (a switch to CPU between batches).
+\code{ghost_fallback} gives the reason for a switch when present.
+
+Each preview update adds a batch of pupil samples from all lights to
+the same exposure. Reconstruction uses the accumulated linear radiance
+each time. It preserves the total light in each channel and may soften
+fine detail at low sample counts. The renderer adds reflections after
+scene denoising and before display exposure. Changing the view, optics,
+lighting or scene time restarts sampling. Press G to hide reflections
+and pause their sampling. Press G again to resume for the current view.
+Shift+Enter saves the current preview. With \code{deferred_render = TRUE},
+Return keeps all accumulated ghost samples and completes any remaining
+budget if reflections are on.
+
+Wavelet reconstruction estimates noise at five spatial scales from
+alternating batches of rays. With only one batch, it splits incoming
+rays into two groups, keeping all reflections of each ray together.
+Every update uses the current exposure alone. The filter can reduce
+flicker in broad reflections, though narrow streaks can vary slightly
+in width. It uses more memory and CPU time than adaptive smoothing,
+including when Metal evaluates the optical paths.
+
+The sideways adapter is a synthetic Galilean pair. See
+\code{vignette("lens-adapters", package = "rayrender")} for diagrams of
+the glass surfaces and the individual reflection paths.
 The local fits follow the per-ghost approach of
 \href{https://doi.org/10.1007/s00371-024-03625-7}{Bodonyi et al.}.
 }
@@ -76,7 +145,7 @@ The local fits follow the per-ghost approach of
 # Save once. The scene and camera motion can use the same lens file.
 lens = camera_lens("petzval",
   adapter = lens_adapter_anamorphic("vertical"),
-  ghosts = lens_ghosts(samples = 8192L, coating_nm = 95)
+  ghosts = lens_ghosts(samples = 8192L, coating_nm = 95, reconstruction = "wavelet")
 )
 scene = sphere(x = .7, z = -1, radius = .03, material = light(intensity = 150))
 render_scene(scene, camera_description_file = lens, film_size = 55,

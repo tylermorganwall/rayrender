@@ -1,10 +1,6 @@
 # Run from the checkout root to regenerate the catalog portraits in the vignette.
 library(rayrender)
-source(system.file(
-  "extdata/petzval-portrait/portrait.R",
-  package = "rayrender",
-  mustWork = TRUE
-))
+source("inst/extdata/petzval-portrait/portrait.R")
 output = "vignettes/figures/lens-catalog"
 dir.create(output, recursive = TRUE, showWarnings = FALSE)
 options(cores = 8L)

@@ -2,10 +2,55 @@
 
 ## New features
 
+- `lens_ghosts(reconstruction = "wavelet")` reduces grain and broad
+  blotches in reflections while preserving narrow streaks. It works in
+  previews, stills and animations with existing lens profiles.
+- `render_scene()` lets you press `N` to toggle scene denoising in the
+  interactive preview without restarting sampling. The final render uses
+  the last setting. Requires Open Image Denoise.
+- `lens_ghosts()` keeps sampling past the frame budget in a deferred preview
+  or paused timeline. The final render keeps the extra samples. Press
+  `G` to toggle reflections in the interactive preview
+  and final image. Smoothing narrows as samples accumulate. Use
+  `reconstruction = "bilinear"` to inspect the original sensor hits.
+- `lens_ghosts(sensor_reflectance = 0.02)` adds a return from the sensor to
+  each glass interface. The default of zero keeps every glass pair. The
+  lens vignette shows all 21 Petzval pairs and seven optional sensor returns
+  individually and together.
 - `lens_pupil(shape = ...)` now works on glass lenses, including the telephoto
   and Petzval. Polygonal, heart, star and sieve openings shape both defocused
   highlights and internal reflections. Changing the opening on a saved lens
   reuses its fitted coefficients.
+
+- Glass lens IDs such as `"telephoto"` and `"petzval"` now use a polynomial
+  profile cached for the R session. Pass a four-column prescription path
+  to trace the glass directly. Omit `aperture` to use the saved opening or
+  the full stop.
+- `camera_lenses_available()` lists the full-open `f_number`. Set a working
+  f-number on the camera or at render time. Glass lenses account for the
+  magnification of the entrance pupil.
+- `lens_pupil()` supports iris rotation, curved blades and matrix transmission
+  masks. Glass lenses also support obstruction, apodization, mechanical
+  vignetting, sensor tilt and shift, and variable anamorphic squeeze.
+- `camera_lens(adapter = list(...))` mounts attachments in order from the
+  objective outward. Ghosts follow the stack in reverse from each light.
+- `generate_camera_motion()` adds focal length, f-number and ISO tracks.
+  Timed exposures integrate changing optics and moving ghosts in linear light.
+
+## Bug fixes
+
+- Glass cameras now focus by minimizing the spot of a point at the requested
+  distance across the open pupil. With `lens_adapter_anamorphic()`, the
+  camera adjusts the cylinder gap and film spacing together after accounting
+  for desqueeze. The image and reflections use the same settings.
+- Preview clicks on glass lenses now aim through the center of the physical
+  aperture stop. A masked lens searches for an open ray if the center is blocked.
+- Render-time overrides now preserve the other settings on a stored camera.
+  `render_animation()` honors focus, aperture, orthographic size, horizontal
+  flip and shutter speed overrides.
+- Scaling a camera now scales its stop once. Interactive aperture changes
+  rebuild the pupil bounds, and resetting the camera restores its opening.
+- Explicit film size and calibration focus changes refit saved glass profiles.
 
 # rayrender 0.44.1
 

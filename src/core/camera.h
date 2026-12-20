@@ -352,10 +352,13 @@ public:
   void SetShutterInterval(Float begin, Float end) { shutterOpen = begin; shutterClose = end; }
   // Updates only the rigid pose, preserving the initialized lens and pupils.
   void SetScenePose(point3f position, point3f target, vec3f up);
+  // Initializing the orbit pivot must preserve the exact optical transform.
+  void SetOrbitDistance(Float distance) { lookat = get_origin() + unit_vector(get_w()) * distance; }
   // Prepare exact snapshot optics before publishing a new render revision.
   std::unique_ptr<RealisticCamera> WithSceneOptics(Float aperture, Float focus) const;
   friend class PolynomialLens;
   friend class GhostOptics;
+  friend class GhostPass;
   // RealisticCamera Public Methods
   RealisticCamera(const AnimatedTransform &CameraToWorld, Float shutterOpen,
                   Float shutterClose, Float apertureDiameter, Float cam_width, Float cam_height,
@@ -366,6 +369,7 @@ public:
                   point3f _lookat, std::shared_ptr<const PolynomialLens> polynomial = nullptr,
                   bool preparePupils = true);
   Float GenerateRay(const CameraSample &sample, Ray* ray2) const;
+  bool GeneratePickRay(point2f film, Float time, Ray *ray) const;
   void update_position(vec3f delta, bool update_uvw, bool update_focal = true);
   void update_fov(Float delta_fov);
   void update_aperture(Float delta_aperture);
@@ -417,13 +421,19 @@ private:
   std::vector<LensElementInterface> elementInterfaces;
   std::vector<Bounds2f> exitPupilBounds;
   std::shared_ptr<const PolynomialLens> polynomial;
+  // Change in each cylindrical air gap, in prescription mm, objective outward.
+  // Independent camera instances can share a fitted profile at different focus.
+  std::vector<float> converterTravel;
+  void FocusGlass();
   Float polynomialStop = 0, polynomialPupilRadius = 0;
+  point3f FilmPoint(point2f xy) const;
+  Transform ExposurePose(Float motionTime, Float rayTime) const;
   void PreparePolynomialPupils();
   void PreparePolynomialStop();
   // The polynomial calibration and the production tracer share the same glass.
   struct LensProbe {
     point2f stop{0, 0};
-    Float clearance = 1;
+    Float clearance = 1, transmission = 1;
     bool stopOnly = false;
   };
   template<bool measure> bool TraceFilm(const Ray &ray, Ray *out, LensProbe *probe) const;
@@ -484,7 +494,7 @@ private:
   vec3f start_camera_up;
   Transform CamTransform;
   point3f origin;
-  Float authored_aperture;
+  Float authored_aperture, start_aperture;
   Float focusDistance;
   Float start_focusDistance;
   point3f start_lookat;

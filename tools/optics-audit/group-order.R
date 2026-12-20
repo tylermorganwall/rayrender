@@ -2,7 +2,7 @@
 source("tools/optics-audit/bench.R")
 profile = list(
   prescription = as.matrix(read.table(
-    "inst/extdata/petzval-portrait/petzval-85mm.lens"
+    "inst/extdata/lenses/petzval-85mm.lens"
   ))
 )
 front = assembly(profile, "vertical")

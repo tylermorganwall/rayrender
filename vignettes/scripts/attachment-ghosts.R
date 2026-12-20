@@ -8,11 +8,7 @@ budget = if (length(args) > 3L) as.integer(args[4]) else 2048L
 height = round(width * 2 / 3)
 options(cores = 8L)
 dir.create(output, recursive = TRUE, showWarnings = FALSE)
-source(system.file(
-  "extdata/petzval-portrait/portrait.R",
-  package = "rayrender",
-  mustWork = TRUE
-))
+source("inst/extdata/petzval-portrait/portrait.R")
 set.seed(42)
 scene = petzval_portrait_scene()
 # Two bright practical bulbs on the front strand illuminate both exposures.

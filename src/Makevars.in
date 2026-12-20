@@ -42,6 +42,11 @@ hitables/hitable.o volumes/subsurface.o: math/mathinline.h
 core/hlbvh_metal.o: core/hlbvh_metal.mm core/hlbvh.h
 	$(CXX) $(CXXSTD) $(ALL_CPPFLAGS) $(ALL_CXXFLAGS) -fobjc-arc -c $< -o $@
 
+core/ghost_render.o: core/ghost_wavelet.h
+core/ghost_render.o core/ghost_metal.o: core/ghost_metal.h core/ghost_layout.inc
+core/ghost_metal.o: core/ghost_metal.mm core/ghost_kernel.inc
+	$(CXX) $(CXXSTD) $(ALL_CPPFLAGS) $(ALL_CXXFLAGS) -fobjc-arc -c $< -o $@
+
 # These translation units own or inspect the shared host/device scene ABI.
 # Rebuild them on layout changes even during an incremental R installation.
 render_scene_rcpp.o render_animation_rcpp.o core/integrator.o core/wavefront_geometry.o core/wavefront_tests.o core/wavefront_material_tests.o core/wavefront_texture_tests.o core/wavefront_geometry_tests.o core/wavefront_environment_tests.o: core/wavefront.h
@@ -80,5 +85,5 @@ $(CPP_OBJECTS): core/camera.h math/animatedtransform.h
 # Shared screen projection and occlusion for stills and animation frames.
 render_scene_rcpp.o render_animation_rcpp.o: screen_overlays.h
 
-core/ghost_optics.o core/ghost_render.o core/camera.o polynomial_lens_rcpp.o render_scene_rcpp.o render_animation_rcpp.o: core/ghost_optics.h core/ghost_adapter.inc
+core/ghost_optics.o core/ghost_render.o core/PreviewDisplay.o core/camera.o polynomial_lens_rcpp.o render_scene_rcpp.o render_animation_rcpp.o: core/ghost_optics.h core/ghost_adapter.inc
 core/wavefront_metal.o: core/ghost_adapter.inc

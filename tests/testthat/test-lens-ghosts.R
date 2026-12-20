@@ -82,9 +82,19 @@ test_that("saved Petzval and cylindrical ghost transfers agree with traced rays"
     exact = p$ghosts
     exact["map"] = list(NULL)
     fitted_count = 0
-    for (pair in c(1L, 3L, 7L, 14L, 21L)) {
+    # Include reflections in the stationary rear cylinder and objective.
+    # Pairs returning to either moving front surface must use exact tracing.
+    pairs = c(1L, 3L, 7L, 14L, 21L)
+    if (axis == "vertical") {
+      pairs = c(pairs, 6L, 10L, 20L, 55L)
+      expect_identical(p$ghosts$map$first_surface, 2L)
+    }
+    for (pair in pairs) {
       a = ghost_transfers_rcpp(p$prescription, p$ghosts, rays, pair, 9.85)
       b = ghost_transfers_rcpp(p$prescription, exact, rays, pair, 9.85)
+      if (axis == "vertical" && pair %in% c(1L, 3L, 7L)) {
+        expect_identical(a, b)
+      }
       expect_equal(a[, 1], b[, 1])
       keep = a[, 1] == 1
       fitted_count = fitted_count + sum(a[keep, 2])
@@ -98,6 +108,16 @@ test_that("saved Petzval and cylindrical ghost transfers agree with traced rays"
       }
     }
     expect_gt(fitted_count, 0)
+    if (axis == "vertical") {
+      # A saved whole-converter fit has different inputs. Loading it must
+      # use the geometric path until the profile is recalibrated.
+      legacy = p$ghosts
+      legacy$map$first_surface = NULL
+      expect_identical(
+        ghost_transfers_rcpp(p$prescription, legacy, rays, 6L, 9.85),
+        ghost_transfers_rcpp(p$prescription, exact, rays, 6L, 9.85)
+      )
+    }
     shaped = camera_lens(path, pupil = lens_pupil(shape = "triangle"))
     expect_identical(readRDS(shaped)$ghosts$map, p$ghosts$map)
     glass = read_lens_prescription(shaped)

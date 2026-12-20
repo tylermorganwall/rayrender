@@ -7,7 +7,15 @@
 #' @param lookat Default `c(0, 0, 0)`. Location where the camera is pointed.
 #' @param camera_up Default `c(0, 1, 0)`. Vector indicating the up direction of the camera.
 #' @param fov Default `20`. Field of view, in degrees.
-#' @param aperture Default `0.1`. Aperture of the camera.
+#' @param f_number Default `NULL`. Working f-number for a photographic lens,
+#'   measured at infinity before front attachments. Use either this or
+#'   `aperture`. A lower value requires a wider entrance pupil.
+#' @param focal_length Default `NULL`. Focal length in mm. The zoom ID moves
+#'   its lens groups. Other glass designs scale uniformly. A motion track
+#'   accepts one value per row for focal length, f-number and ISO.
+#' @param aperture Default `NULL`. Stop diameter in mm for a photographic
+#'   lens. Uses its saved opening or full aperture. For a static perspective
+#'   camera the default is 0.1. Supplied motion retains its own settings.
 #' @param focal_distance Default `NULL`. Focal distance. If `NULL`, this is the distance between `lookfrom` and `lookat`.
 #' @param ortho_dimensions Default `c(1, 1)`. Width and height of the orthographic camera when `fov = 0`.
 #' @param motion Default `NULL`. Camera motion data frame from `generate_camera_motion()`.
@@ -20,9 +28,12 @@
 #' @param filename Default `NA_character_`. Optional output filename or animation filename pattern.
 #' @param camera_description_file Default `NA`. A photographic lens ID from \code{\link{camera_lenses_available}},
 #' a lens description file, or a profile from \code{\link{camera_lens}}
-#' (including optional reflections).
+#' (including optional reflections). Glass IDs use a polynomial profile fitted
+#' once per session. Pass the original four-column file path for direct
+#' surface tracing. Explicit camera arguments replace individual settings
+#' on a stored camera and retain the remaining pose and lens settings.
 #' @param camera_scale Default `1`. Amount to scale a realistic camera.
-#' @param iso Default `100`. Camera exposure.
+#' @param iso Default `100`. ISO sensitivity. Doubling this value doubles linear exposure.
 #' @param film_size Default `22`. Film size in millimeters for realistic cameras.
 #' @param shutteropen Default `0`. Time at which the shutter opens.
 #' @param shutterclose Default `1`. Time at which the shutter closes.
@@ -136,7 +147,7 @@ camera = function(
   lookat = c(0, 0, 0),
   camera_up = c(0, 1, 0),
   fov = 20,
-  aperture = 0.1,
+  aperture = NULL,
   focal_distance = NULL,
   ortho_dimensions = c(1, 1),
   motion = NULL,
@@ -152,8 +163,28 @@ camera = function(
   camera_motion_blur = FALSE,
   shutter_speed = 2,
   camera_flip_x = FALSE,
-  keyframes = NULL
+  keyframes = NULL,
+  f_number = NULL,
+  focal_length = NULL
 ) {
+  supplied = names(as.list(match.call())[-1L])
+  default_aperture = if (is.null(motion)) {
+    is.null(aperture)
+  } else {
+    isTRUE(attr(motion, "default_aperture")) && all(motion$aperture == 0)
+  }
+  controls = list(
+    lookfrom = lookfrom,
+    lookat = lookat,
+    camera_up = camera_up,
+    fov = fov,
+    aperture = aperture,
+    focal_distance = focal_distance,
+    ortho_dimensions = ortho_dimensions,
+    iso = iso,
+    f_number = f_number,
+    focal_length = focal_length
+  )
   if (
     !is.logical(camera_flip_x) ||
       length(camera_flip_x) != 1L ||
@@ -209,6 +240,9 @@ camera = function(
   validate_shutter_speed(shutter_speed)
 
   if (is.null(motion)) {
+    if (is.null(aperture)) {
+      aperture = 0.1
+    }
     validate_static_camera_inputs(
       lookfrom = lookfrom,
       lookat = lookat,
@@ -245,9 +279,10 @@ camera = function(
   motion = as_ray_camera_motion(motion)
   validate_camera_filename(filename, nrow(motion))
 
-  structure(
+  result = structure(
     list(
       name = name,
+      default_aperture = default_aperture,
       motion = motion,
       keyframe_motion_args = keyframe_motion_args,
       keyframes = keyframes,
@@ -264,6 +299,7 @@ camera = function(
     ),
     class = "ray_camera"
   )
+  override_camera_motion(result, controls, supplied)
 }
 
 #' @export
@@ -322,7 +358,11 @@ print.ray_camera = function(x, ...) {
   cat(sprintf("ray_camera <%s>\n", x$name))
   cat(sprintf(
     "  type: %s %s\n",
-    projection_type(motion$fov),
+    if (is.na(x$camera_description_file)) {
+      projection_type(motion$fov)
+    } else {
+      "realistic"
+    },
     if (animated) "animation" else "static"
   ))
   cat(sprintf("  frames: %d\n", frames))
@@ -344,8 +384,25 @@ print.ray_camera = function(x, ...) {
       format_vec(c(last_frame$dx, last_frame$dy, last_frame$dz))
     ))
   }
-  cat(sprintf("  fov: %s\n", format_range(motion$fov)))
-  cat(sprintf("  aperture: %s\n", format_range(motion$aperture)))
+  if (is.na(x$camera_description_file)) {
+    cat(sprintf("  fov: %s\n", format_range(motion$fov)))
+    cat(sprintf("  aperture: %s\n", format_range(motion$aperture)))
+  } else {
+    if (!is.null(motion$focal_length)) {
+      cat(sprintf("  focal length: %s mm\n", format_range(motion$focal_length)))
+    }
+    if (!is.null(motion$f_number)) {
+      cat(sprintf("  f-number: %s\n", format_range(motion$f_number)))
+    } else if (isTRUE(x$default_aperture)) {
+      cat("  aperture: lens default\n")
+    } else {
+      cat(sprintf("  aperture: %s mm\n", format_range(motion$aperture)))
+    }
+  }
+  cat(sprintf(
+    "  ISO: %s\n",
+    format_range(if (is.null(motion$iso)) x$iso else motion$iso)
+  ))
   cat(sprintf("  focal distance: %s\n", format_range(motion$focal)))
   if (!is.na(x$camera_description_file)) {
     cat(sprintf("  camera description: %s\n", x$camera_description_file))
@@ -1281,25 +1338,10 @@ apply_camera_overrides = function(camera, overrides, supplied) {
 resolve_scene_camera = function(
   scene,
   camera = NULL,
-  legacy_camera = NULL,
-  legacy_camera_supplied = FALSE,
   allow_all = FALSE,
-  default_camera = NULL,
-  warn_legacy_override = TRUE
+  default_camera = NULL
 ) {
   cameras = ray_scene_cameras(scene)
-
-  if (isTRUE(legacy_camera_supplied)) {
-    if (
-      isTRUE(warn_legacy_override) &&
-        (length(cameras) > 0 || !is.null(camera))
-    ) {
-      warning(
-        "Explicit render-time camera arguments override scene-attached cameras."
-      )
-    }
-    return(list(legacy_camera))
-  }
 
   if (!is.null(camera)) {
     if (inherits(camera, "ray_camera")) {
@@ -1425,9 +1467,13 @@ camera_frame_args = function(camera, frame = 1) {
     aperture = motion$aperture,
     focal_distance = motion$focal,
     ortho_dimensions = c(motion$orthox, motion$orthoy),
-    camera_description_file = camera$camera_description_file,
+    camera_description_file = if (is.null(camera$frame_lenses)) {
+      camera$camera_description_file
+    } else {
+      camera$frame_lenses[motion$lens_index]
+    },
     camera_scale = camera$camera_scale,
-    iso = camera$iso,
+    iso = if (is.null(motion$iso)) camera$iso else motion$iso,
     film_size = camera$film_size,
     shutteropen = camera$shutteropen,
     shutterclose = camera$shutterclose,
@@ -1462,6 +1508,19 @@ camera_batch_metadata = function(camera) {
 camera_batch_metadata_compatible = function(cameras) {
   if (length(cameras) < 2) {
     return(TRUE)
+  }
+  if (
+    any(vapply(
+      cameras,
+      function(cam) {
+        !is.null(cam$frame_lenses) ||
+          !is.null(cam$motion$iso) ||
+          isTRUE(cam$variable_exposure)
+      },
+      logical(1)
+    ))
+  ) {
+    return(FALSE)
   }
   reference = camera_batch_metadata(cameras[[1]])
   all(vapply(

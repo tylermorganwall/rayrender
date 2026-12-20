@@ -1,29 +1,37 @@
-#' Set the aperture shape or customize an analytic pupil
+#' Set a photographic lens aperture, movement and transmission
 #'
 #' Use `pupil = lens_pupil(...)` in [camera_lens()] to change the shape of
 #' defocused highlights on any lens in [camera_lenses_available()]. The
-#' `"analytic pupil"` models also support the remaining controls for focus,
-#' framing and transmission. Each `NULL` keeps the preset or saved value.
+#' glass prescriptions support physical stop masks, sensor movements and
+#' transmission. Swirl, field curvature and spherical aberration are authored
+#' only on analytic lenses. Each `NULL` keeps the preset or saved value.
 #' @md
 #' @aliases pupil
 #' @param shape Default `NULL`. Use `"circle"` (or `"round"`), `"triangle"`,
 #'   `"diamond"`, `"hexagon"`, `"star"`, `"heart"` or `"sieve"`. An integer
-#'   from 3 to 32 gives a regular polygon with that many sides.
-#' @param f_number Default `NULL`. Positive full-open f-number. The aperture
-#'   diameter in mm equals the focal length in mm divided by this number.
-#' @param tilt Default `NULL`. Horizontal and vertical lens-normal angles in
+#'   from 3 to 32 gives a regular polygon with that many sides. A numeric
+#'   matrix sets a transmission mask on a round opening.
+#' @param f_number Default `NULL`. Positive f-number. Sets the full opening on
+#'   analytic models. For glass this selects the default working stop using
+#'   the entrance pupil of the objective. An explicit render aperture wins.
+#' @param tilt Default `NULL`. Horizontal and vertical lens-normal angles
+#'   (sensor-normal angles on glass) in
 #'   degrees, each between -20 and 20. Use `c(0, 0)` to level the focus plane.
 #' @param shift Default `NULL`. Horizontal and vertical optical-center offsets
 #'   in mm at unit camera scale. Shift reframes the image with a level camera.
 #' @param squeeze Default `NULL`. Anamorphic squeeze from 1 to 3. Output has
-#'   square pixels and is already desqueezed.
+#'   square pixels and is already desqueezed. On glass a factor above one
+#'   mounts a physical front converter. Use [lens_adapter_anamorphic()] in
+#'   an adapter list to combine it with other optics.
 #' @param squeeze_axis Default `NULL`. Direction of optical squeeze. Use
 #'   `"vertical"` for horizontal oval bokeh or `"horizontal"` for vertical ovals.
 #'   For the full gate, divide the sensor aspect ratio by the vertical squeeze,
 #'   or multiply it by the horizontal squeeze.
 #' @param swirl Default `NULL`. Strength of tangential off-axis bokeh from 0
 #'   to 30. Higher settings narrow the pupil in the radial direction.
-#' @param vignette Default `NULL`. Nonnegative displacement of a second circular
+#' @param vignette Default `NULL`. On glass, the distance to a second clear
+#'   opening beyond the iris in full-open stop radii. On analytic models,
+#'   nonnegative displacement of a second circular
 #'   stop at the film corner, in units of the full pupil radius.
 #' @param curvature Default `NULL`. Signed fractional change in optical power
 #'   with squared field height, measured relative to the film half-diagonal.
@@ -33,6 +41,13 @@
 #'   coefficient for the squared pupil radius. Higher values soften the rim.
 #' @param obstruction Default `NULL`. Opaque central radius as a fraction of
 #'   the full pupil radius, at least zero and less than one.
+#' @param rotation Default `NULL`. Rotate the opening and mask in degrees
+#'   counterclockwise in the stop plane.
+#' @param blade_curvature Default `NULL`. Round a polygon from straight blades
+#'   (0) to a circle (1).
+#' @param mask Default `NULL`. Numeric matrix of transmission values from
+#'   0 to 1, sampled bilinearly across the opening. Row one is the top.
+#'   A constant matrix of ones clears a previous mask.
 #' @return Pupil settings for the `pupil` argument of [camera_lens()].
 #' @export
 #' @details On a glass lens, the shape clips rays at the physical iris.
@@ -74,8 +89,24 @@ lens_pupil = function(
   curvature = NULL,
   spherical = NULL,
   apodization = NULL,
-  obstruction = NULL
+  obstruction = NULL,
+  rotation = NULL,
+  blade_curvature = NULL,
+  mask = NULL
 ) {
+  if (is.matrix(shape)) {
+    if (!is.null(mask)) {
+      stop("Supply only one aperture mask.", call. = FALSE)
+    }
+    mask = shape
+    shape = "circle"
+  }
+  iris = list(
+    rotation = rotation,
+    blade_curvature = blade_curvature,
+    mask = mask
+  )
+  validate_iris_controls(iris)
   if (is.character(shape)) {
     codes = c(
       circle = 0,
@@ -144,6 +175,7 @@ lens_pupil = function(
   validate_pupil_settings(settings)
   structure(
     list(
+      iris = iris[!vapply(iris, is.null, logical(1))],
       settings = settings[supplied],
       f_number = f_number,
       squeeze_axis = squeeze_axis
@@ -152,22 +184,96 @@ lens_pupil = function(
   )
 }
 
+#' @param iris Saved aperture rotation, blade curvature and transmission map.
+#' @return Invisibly returns NULL after checking all supplied controls.
+#' @keywords internal
+#' @noRd
+validate_iris_controls = function(iris) {
+  for (name in c("rotation", "blade_curvature")) {
+    value = iris[[name]]
+    if (
+      !is.null(value) &&
+        (!is.numeric(value) ||
+          length(value) != 1L ||
+          !is.finite(value) ||
+          (name == "blade_curvature" && (value < 0 || value > 1)))
+    ) {
+      stop("Invalid ", name, " setting.", call. = FALSE)
+    }
+  }
+  mask = iris$mask
+  if (
+    !is.null(mask) &&
+      (!is.matrix(mask) ||
+        !is.numeric(mask) ||
+        !length(mask) ||
+        any(!is.finite(mask)) ||
+        any(mask < 0 | mask > 1))
+  ) {
+    stop(
+      "Use a numeric aperture mask matrix with values from 0 to 1.",
+      call. = FALSE
+    )
+  }
+  invisible(NULL)
+}
+
 #' @param profile A glass or analytic lens profile.
 #' @param pupil Overrides from lens_pupil().
 #' @return The profile with the supplied pupil controls and full aperture.
 #' @keywords internal
 #' @noRd
 apply_lens_pupil = function(profile, pupil) {
+  if (length(pupil$iris)) {
+    profile[["iris"]][names(pupil$iris)] = pupil$iris
+  }
   if (profile$version != 3L) {
-    if (
-      !identical(names(pupil$settings), "shape") ||
-        !is.null(pupil$f_number) ||
-        !is.null(pupil$squeeze_axis)
-    ) {
+    controls = pupil$settings
+    if (any(names(controls) %in% c("swirl", "curvature", "spherical"))) {
       stop(
-        "Use lens_pupil(shape = ...) for glass. Other controls require an analytic pupil.",
+        "Swirl, field curvature and spherical aberration require an analytic pupil.",
         call. = FALSE
       )
+    }
+    if ("squeeze" %in% names(controls) || !is.null(pupil$squeeze_axis)) {
+      if (
+        !is.null(profile$front_glass) ||
+          !is.null(profile$split_diopter) ||
+          !is.null(profile$front_optic) ||
+          !is.null(profile$stack)
+      ) {
+        stop(
+          "Use lens_adapter_anamorphic() in the adapter list for a stacked converter.",
+          call. = FALSE
+        )
+      }
+      factor = if ("squeeze" %in% names(controls)) {
+        controls[["squeeze"]]
+      } else if (!is.null(profile$adapter_axis)) {
+        if (is.null(profile$adapter_squeeze)) 1.5 else profile$adapter_squeeze
+      } else {
+        stop(
+          "Supply squeeze or mount a converter before changing squeeze_axis.",
+          call. = FALSE
+        )
+      }
+      orientation = pupil$squeeze_axis
+      if (is.null(orientation)) {
+        orientation = if (identical(profile$adapter_axis, 2L)) {
+          "vertical"
+        } else {
+          "horizontal"
+        }
+      }
+      converter = if (factor > 1) {
+        lens_adapter_anamorphic(orientation, squeeze = factor)
+      }
+      profile$adapter_axis = converter$adapter_axis
+      profile$adapter_squeeze = converter$adapter_squeeze
+      controls = controls[names(controls) != "squeeze"]
+    }
+    if (!length(controls) && is.null(pupil$f_number) && !length(pupil$iris)) {
+      return(profile)
     }
     if (!any(profile$prescription[, 1] == 0)) {
       stop(
@@ -175,8 +281,20 @@ apply_lens_pupil = function(profile, pupil) {
         call. = FALSE
       )
     }
-    shape = pupil$settings[["shape"]]
-    profile$iris_shape = if (shape != 0) shape
+    if ("shape" %in% names(controls)) {
+      shape = controls[["shape"]]
+      profile$iris_shape = if (shape != 0) shape
+      controls = controls[names(controls) != "shape"]
+    }
+    if (length(controls)) {
+      if (is.null(profile$glass_pupil)) {
+        profile$glass_pupil = pupil_defaults()
+      }
+      profile$glass_pupil[names(controls)] = controls
+    }
+    if (!is.null(pupil$f_number)) {
+      profile$f_number = pupil$f_number
+    }
     return(profile)
   }
   profile$pupil[names(pupil$settings)] = pupil$settings

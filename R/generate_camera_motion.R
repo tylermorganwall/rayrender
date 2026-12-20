@@ -9,7 +9,12 @@
 #' @param lookats Default `NULL`, which sets the camera lookat to the origin `c(0,0,0)`
 #' for the animation. A list or 3-column XYZ matrix
 #' of `lookat` points. Must be the same number of points as `positions`.
-#' @param apertures Default `0`. A numeric vector of aperture values.
+#' @param apertures Default `0`. Aperture values. When omitted a photographic
+#'   camera uses the saved lens opening.
+#' @param focal_lengths Default `NULL`. Lens focal lengths in mm. Numeric
+#'   settings are interpolated linearly over the output frames.
+#' @param f_numbers Default `NULL`. Working f-numbers. Use instead of apertures.
+#' @param isos Default `NULL`. Positive ISO exposure settings.
 #' @param fovs Default `40`. A numeric vector of field of view values.
 #' @param focal_distances Default `NULL`, automatically the distance between positions and lookats.
 #' Numeric vector of focal distances.
@@ -144,8 +149,15 @@ generate_camera_motion = function(
   damp_motion = FALSE,
   damp_magnitude = 0.1,
   progress = TRUE,
-  smooth_orientation = TRUE
+  smooth_orientation = TRUE,
+  focal_lengths = NULL,
+  f_numbers = NULL,
+  isos = NULL
 ) {
+  default_aperture = missing(apertures)
+  if (!default_aperture && !is.null(f_numbers)) {
+    stop("Choose either apertures or f_numbers.", call. = FALSE)
+  }
   # Interpolation includes both endpoints. Sample one extra closing pose for
   # loops, then omit it from the output so every row occupies a unique loop time.
   if (isTRUE(closed) && type != "manual") {
@@ -190,6 +202,16 @@ generate_camera_motion = function(
       )
   ) {
     temp = positions
+    default_aperture = isTRUE(attr(temp, "default_aperture"))
+    if (is.null(focal_lengths)) {
+      focal_lengths = temp$focal_length
+    }
+    if (is.null(f_numbers)) {
+      f_numbers = temp$f_number
+    }
+    if (is.null(isos)) {
+      isos = temp$iso
+    }
     positions = temp[, c("x", "y", "z")]
     lookats = temp[, c("dx", "dy", "dz")]
     apertures = temp[, "aperture"]
@@ -411,7 +433,13 @@ generate_camera_motion = function(
       final_motion = damp_camera_motion(final_motion, damp_magnitude, closed)
     }
 
-    return(finish_camera_motion(final_motion, closed, type != "manual"))
+    return(finish_camera_motion(
+      final_motion,
+      closed,
+      type != "manual",
+      default_aperture,
+      list(focal_length = focal_lengths, f_number = f_numbers, iso = isos)
+    ))
   } else if (type %in% c("exp", "quad", "cubic", "linear", "spline")) {
     if (inherits(positions, "list")) {
       positions = do.call(rbind, positions)
@@ -448,7 +476,7 @@ generate_camera_motion = function(
           (positions$z - lookats$z)^2
       )
     } else if (length(focal_distances) == 1) {
-      focal_distances = rep(focal_distances, length(positions$x))
+      focal_distances = rep(focal_distances, length.out = length(positions$x))
     }
     if (is.null(ortho_dims)) {
       ortho_dims = matrix(
@@ -460,10 +488,10 @@ generate_camera_motion = function(
     }
     ortho = grDevices::xy.coords(ortho_dims)
     if (length(apertures) == 1) {
-      apertures = rep(apertures, length(positions$x))
+      apertures = rep(apertures, length.out = length(positions$x))
     }
-    if (length(apertures) == 1) {
-      fovs = rep(fovs, length(positions$x))
+    if (length(fovs) == 1) {
+      fovs = rep(fovs, length.out = length(positions$x))
     }
     tween_df = data.frame(
       x = positions$x,
@@ -577,7 +605,13 @@ generate_camera_motion = function(
     if (damp_motion) {
       final_motion = damp_camera_motion(final_motion, damp_magnitude, closed)
     }
-    return(finish_camera_motion(final_motion, closed, type != "manual"))
+    return(finish_camera_motion(
+      final_motion,
+      closed,
+      type != "manual",
+      default_aperture,
+      list(focal_length = focal_lengths, f_number = f_numbers, iso = isos)
+    ))
   } else if (type == "manual") {
     if (inherits(positions, "list")) {
       positions = do.call(rbind, positions)
@@ -630,7 +664,7 @@ generate_camera_motion = function(
           (positions$z - lookats$z)^2
       )
     } else if (length(focal_distances) == 1) {
-      focal_distances = rep(focal_distances, length(positions$x))
+      focal_distances = rep(focal_distances, length.out = length(positions$x))
     }
     if (is.null(ortho_dims)) {
       ortho_dims = matrix(
@@ -648,8 +682,8 @@ generate_camera_motion = function(
       dx = lookats$x,
       dy = lookats$y,
       dz = lookats$z,
-      aperture = rep(apertures, length(positions$x)),
-      fov = rep(fovs, length(positions$x)),
+      aperture = rep(apertures, length.out = length(positions$x)),
+      fov = rep(fovs, length.out = length(positions$x)),
       focal = focal_distances,
       orthox = ortho$x,
       orthoy = ortho$y,
@@ -660,7 +694,13 @@ generate_camera_motion = function(
     if (damp_motion) {
       final_motion = damp_camera_motion(final_motion, damp_magnitude, closed)
     }
-    return(finish_camera_motion(final_motion, closed, type != "manual"))
+    return(finish_camera_motion(
+      final_motion,
+      closed,
+      type != "manual",
+      default_aperture,
+      list(focal_length = focal_lengths, f_number = f_numbers, iso = isos)
+    ))
   } else {
     stop("type '", type, "' not recognized")
   }
@@ -669,14 +709,47 @@ generate_camera_motion = function(
 #' @param motion Interpolated camera motion.
 #' @param closed Whether the path loops back to its first frame.
 #' @param drop_endpoint Whether interpolation generated an extra closing row.
+#' @param default_aperture Whether the lens supplies the opening.
+#' @param optics Named optical keyframe vectors.
 #' @return Camera motion with explicit loop metadata.
+#' @noRd
 #' @keywords internal
-finish_camera_motion = function(motion, closed, drop_endpoint) {
+finish_camera_motion = function(
+  motion,
+  closed,
+  drop_endpoint,
+  default_aperture,
+  optics
+) {
+  for (key in names(optics)) {
+    v = optics[[key]]
+    if (is.null(v)) {
+      next
+    }
+    if (!is.numeric(v) || !length(v) || any(!is.finite(v)) || any(v <= 0)) {
+      stop("Use positive finite values for ", key, ".", call. = FALSE)
+    }
+    if (isTRUE(closed) && drop_endpoint && length(v) > 1L) {
+      v = c(v, v[1])
+    }
+    motion[[key]] = if (length(v) == 1L) {
+      v
+    } else {
+      stats::approx(
+        seq_along(v),
+        v,
+        xout = seq(1, length(v), length.out = nrow(motion))
+      )$y
+    }
+  }
   if (isTRUE(closed) && drop_endpoint) {
     motion = motion[-nrow(motion), , drop = FALSE]
     rownames(motion) = NULL
   }
   motion = as_ray_camera_motion(motion)
+  if (default_aperture) {
+    attr(motion, "default_aperture") = TRUE
+  }
   if (isTRUE(closed)) {
     attr(motion, "closed") = TRUE
   }

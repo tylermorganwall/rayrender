@@ -15,15 +15,21 @@
 #'   Uses the catalog diagonal, the previous calibration for a saved profile,
 #'   or 22 mm for a custom glass prescription. Use the largest diagonal you
 #'   expect to render. Set the actual film size separately at render time.
-#'   A saved glass profile reuses its calibration unless you supply `focal_length`.
+#'   A saved glass profile reuses its calibration when focal length, film size
+#'   and calibration focus are omitted. Supplying any of these refits it.
 #' @param focal_distance Default `10`. Calibration focus distance in metres.
 #'   Render-time focus, aperture and camera scale are adjustable.
 #' @param pupil Default `NULL`. Use [lens_pupil()] to set the aperture shape
-#'   on a glass or analytic lens. Tilt, squeeze, swirl and other pupil controls
-#'   require an analytic lens.
+#'   on a glass or analytic lens. Both support f-number, iris rotation,
+#'   blade curvature, transmission masks, apodization, central obstruction,
+#'   vignetting, tilt, shift and squeeze. Glass uses a moved sensor and a
+#'   cylindrical converter. Only analytic lenses let you set swirl, field
+#'   curvature and spherical aberration independently.
 #'   Omitted settings keep their preset or saved values.
-#' @param adapter Default `NULL`. One front attachment. Use [lens_adapter_split()]
-#'   for two focus planes or [lens_adapter_anamorphic()] for a 1.5x converter.
+#' @param adapter Default `NULL`. One attachment or a list in mounting order,
+#'   starting at the objective and moving toward the scene. Distances are
+#'   measured from the preceding element. Use [lens_adapter_split()]
+#'   for two focus planes or [lens_adapter_anamorphic()] for a variable squeeze.
 #'   See [lens_adapters] for ideal diopters, converters and prisms. Use
 #'   [lens_adapter_glass()] or [lens_adapter_glass_prism()] to add two
 #'   reflecting surfaces. Omit `adapter` to keep a saved attachment or pass
@@ -95,6 +101,7 @@ camera_lens = function(
     }
     glass
   }
+  recalibrate = !is.null(film_size) || !missing(focal_distance)
   if (is.null(film_size)) {
     # The first row stores the calibrated film radius in metres.
     film_size = if (!is.null(profile$coefficients)) {
@@ -120,6 +127,28 @@ camera_lens = function(
     profile = apply_lens_pupil(profile, pupil)
   }
   if (!missing(adapter)) {
+    if (!is.null(pupil$squeeze_axis) || "squeeze" %in% names(pupil$settings)) {
+      if (profile$version != 3L) {
+        stop(
+          "Specify glass squeeze with lens_adapter_anamorphic() when supplying adapter.",
+          call. = FALSE
+        )
+      }
+    }
+    profile$stack = NULL
+    if (
+      is.list(adapter) &&
+        !inherits(adapter, "rayrender_lens_adapter") &&
+        length(adapter) > 0 &&
+        all(vapply(adapter, inherits, logical(1), "rayrender_lens_adapter"))
+    ) {
+      if (length(adapter) == 1) {
+        adapter = adapter[[1]]
+      } else {
+        profile$stack = unname(adapter)
+        adapter = NULL
+      }
+    }
     if (!is.null(adapter) && !inherits(adapter, "rayrender_lens_adapter")) {
       stop(
         "Use a front attachment such as lens_adapter_split() or lens_adapter_anamorphic(), or NULL for adapter.",
@@ -130,6 +159,7 @@ camera_lens = function(
     profile$front_optic = adapter$front_optic
     profile$split_diopter = adapter$split_diopter
     profile$adapter_axis = adapter$adapter_axis
+    profile$adapter_squeeze = adapter$adapter_squeeze
   }
   if (missing(ghosts)) {
     ghosts = !is.null(profile$ghosts)
@@ -143,6 +173,7 @@ camera_lens = function(
     if (
       !is.null(profile$adapter_axis) ||
         !is.null(profile$front_glass) ||
+        stack_surfaces(profile$stack) > 0 ||
         !isFALSE(ghosts)
     ) {
       stop(
@@ -156,7 +187,7 @@ camera_lens = function(
     return(save_lens_profile(profile, filename))
   }
   profile$version = if (is.null(profile$split_diopter)) 1L else 2L
-  if (is.null(profile$coefficients) || !is.null(focal_length)) {
+  if (is.null(profile$coefficients) || !is.null(focal_length) || recalibrate) {
     profile = fit_glass_profile(
       profile,
       film_size,
@@ -178,11 +209,69 @@ camera_lens = function(
       )
     }
   }
+  if (!is.null(profile$f_number)) {
+    lens_stop_diameter(profile, profile$f_number)
+  }
   profile$ghosts = if (!isFALSE(ghosts)) {
     axis = if (is.null(profile$adapter_axis)) 0L else profile$adapter_axis
     fit_profile_ghosts(profile, axis, ghosts, refit = !is.null(focal_length))
   }
   save_lens_profile(profile, filename)
+}
+
+#' @param stack Ordered optical attachments.
+#' @return Number of added refracting surfaces.
+#' @keywords internal
+#' @noRd
+stack_surfaces = function(stack) {
+  sum(vapply(
+    stack,
+    function(a) {
+      if (!is.null(a$adapter_axis)) {
+        4L
+      } else if (!is.null(a$front_glass)) {
+        2L
+      } else {
+        0L
+      }
+    },
+    integer(1)
+  ))
+}
+
+#' @param profile A lens profile with nominal optics.
+#' @param f_number Requested working f-number at infinity.
+#' @return Stop diameters in millimetres at unit camera scale.
+#' @keywords internal
+#' @noRd
+lens_stop_diameter = function(profile, f_number) {
+  o = profile$optics
+  if (
+    !is.numeric(f_number) ||
+      !length(f_number) ||
+      any(!is.finite(f_number)) ||
+      any(f_number <= 0) ||
+      any(f_number < o[["f_number"]] * (1 - 1e-6))
+  ) {
+    stop(
+      "f_number must be finite and at least the full-open f-number of ",
+      signif(o[["f_number"]], 6),
+      ".",
+      call. = FALSE
+    )
+  }
+  if (profile$version == 3L) {
+    return(o[["focal_length"]] / f_number)
+  }
+  magnification = paraxial_lens(profile$prescription, stop_height = TRUE)
+  if (magnification == 0) {
+    stop("An adjustable iris is required for f_number.", call. = FALSE)
+  }
+  ifelse(
+    f_number <= o[["f_number"]] * (1 + 1e-6),
+    o[["aperture"]],
+    magnification * o[["focal_length"]] / f_number
+  )
 }
 
 #' @param profile A spherical glass profile with its current prescription.
@@ -330,10 +419,13 @@ set_zoom_focal_length = function(prescription, focal_length) {
 }
 
 #' @param prescription Four-column prescription in scene-to-film order.
-#' @return Named paraxial focal length and back focus in mm, and full-open f-number.
+#' @param stop_height Default `FALSE`. Return the largest absolute height at
+#'   an adjustable stop for a unit-height incident ray.
+#' @return Named focal length and back focus in mm and full-open f-number,
+#'   or the height at the stop.
 #' @keywords internal
 #' @noRd
-paraxial_lens = function(prescription) {
+paraxial_lens = function(prescription, stop_height = FALSE) {
   # Propagate an on-axis collimated ray of unit height. Each clear diameter
   # limits the ray bundle accepted at the entrance, including internal stops.
   prescription = unname(prescription)
@@ -341,12 +433,15 @@ paraxial_lens = function(prescription) {
   slope = 0
   index = 1
   pupil = Inf
+  magnification = 0
   for (i in seq_len(nrow(prescription))) {
     radius = prescription[i, 1]
     if (height != 0) {
       pupil = min(pupil, abs(prescription[i, 4] / height))
     }
-    if (radius != 0) {
+    if (radius == 0) {
+      magnification = max(magnification, abs(height))
+    } else {
       next_index = prescription[i, 3]
       slope = slope - (next_index - index) * height / radius
       index = next_index
@@ -354,6 +449,9 @@ paraxial_lens = function(prescription) {
     if (i < nrow(prescription)) {
       height = height + prescription[i, 2] * slope / index
     }
+  }
+  if (stop_height) {
+    return(magnification)
   }
   c(
     focal_length = -index / slope,
@@ -390,6 +488,7 @@ read_lens_prescription = function(path) {
       pupil[["squeeze"]] = 1 / pupil[["squeeze"]]
     }
     attr(lens, "pupil_optics") = pupil
+    lens = attach_lens_controls(lens, profile)
     attr(lens, "front_optic") = profile$front_optic
     attr(lens, "split_diopter") = profile$split_diopter
     return(lens)
@@ -400,8 +499,38 @@ read_lens_prescription = function(path) {
   attr(lens, "ghost_optics") = profile$ghosts
   attr(lens, "polynomial_optics") = profile$coefficients
   attr(lens, "iris_shape") = profile$iris_shape
+  lens = attach_lens_controls(lens, profile)
   attr(lens, "front_optic") = profile$front_optic
   attr(lens, "split_diopter") = profile$split_diopter
+  lens
+}
+
+#' @param lens Native prescription matrix.
+#' @param profile Validated lens file contents.
+#' @return A descriptor with physical sensor, iris and adapter settings.
+#' @keywords internal
+#' @noRd
+attach_lens_controls = function(lens, profile) {
+  iris = profile[["iris"]]
+  p = profile$glass_pupil
+  if (length(iris) || length(p)) {
+    if (is.null(p)) {
+      p = pupil_defaults()
+    }
+    angle = if (is.null(iris$rotation)) 0 else iris$rotation %% 360 * pi / 180
+    curve = if (is.null(iris$blade_curvature)) 0 else iris$blade_curvature
+    attr(lens, "iris_controls") = unname(c(
+      cos(angle),
+      sin(angle),
+      curve,
+      p[c("obstruction", "apodization", "vignette")],
+      tan(p[c("tilt_x", "tilt_y")] * pi / 180),
+      p[c("shift_x", "shift_y")]
+    ))
+    if (!is.null(iris$mask)) attr(lens, "iris_mask") = t(iris$mask)
+  }
+  attr(lens, "adapter_squeeze") = profile$adapter_squeeze
+  attr(lens, "adapter_stack") = profile$stack
   lens
 }
 
@@ -431,6 +560,38 @@ read_lens_profile = function(path) {
       !is.numeric(profile$coefficients)
   ) {
     stop("Invalid polynomial lens profile.", call. = FALSE)
+  }
+  validate_iris_controls(profile[["iris"]])
+  if (!is.null(profile$glass_pupil)) {
+    validate_pupil_settings(profile$glass_pupil)
+  }
+  if (!is.null(profile$stack)) {
+    if (
+      !is.list(profile$stack) ||
+        !all(vapply(
+          profile$stack,
+          inherits,
+          logical(1),
+          "rayrender_lens_adapter"
+        ))
+    ) {
+      stop("Invalid adapter stack.", call. = FALSE)
+    }
+    for (a in profile$stack) {
+      if (!is.null(a$front_glass)) {
+        validate_glass_adapter(a$front_glass)
+      }
+      if (!is.null(a$front_optic)) validate_front_optic(a$front_optic)
+    }
+  }
+  if (!is.null(profile$adapter_squeeze)) {
+    if (is.null(profile$adapter_axis)) {
+      stop("A squeeze factor requires a mounted converter.", call. = FALSE)
+    }
+    lens_adapter_anamorphic(squeeze = profile$adapter_squeeze)
+  }
+  if (!is.null(profile$f_number)) {
+    lens_stop_diameter(profile, profile$f_number)
   }
   shape = profile$iris_shape
   if (
@@ -476,13 +637,14 @@ read_lens_profile = function(path) {
   }
   attachments = profile[c(
     "adapter_axis",
+    "stack",
     "front_glass",
     "split_diopter",
     "front_optic"
   )]
   if (sum(!vapply(attachments, is.null, logical(1))) > 1L) {
     stop(
-      "A camera profile must contain only one front attachment.",
+      "A camera profile must contain only one front attachment or one ordered stack.",
       call. = FALSE
     )
   }
@@ -494,7 +656,9 @@ read_lens_profile = function(path) {
   }
   if (
     !is.null(profile$ghosts) &&
-      !identical(profile$front_glass, profile$ghosts$front_glass)
+      (!identical(profile$front_glass, profile$ghosts$front_glass) ||
+        !identical(profile$stack, profile$ghosts$stack) ||
+        !identical(profile$adapter_squeeze, profile$ghosts$adapter_squeeze))
   ) {
     stop(
       "The ghost prescription must match the mounted glass adapter.",

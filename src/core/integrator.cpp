@@ -125,18 +125,6 @@ void pathtracer(std::size_t numbercores, std::size_t nx, std::size_t ny, std::si
   RayMatrix oidn_normal_output_small(nx_small, ny_small, 3);
   RayMatrix oidn_albedo_output_small(nx_small, ny_small, 3);
   RayOidnDenoiser fast_preview_denoiser;
-  bool denoise_fast_preview = display.denoise;
-  if(denoise_fast_preview) {
-    fast_preview_denoiser.Setup(rgb_output_small,
-                                oidn_albedo_output_small,
-                                oidn_normal_output_small,
-                                draw_rgb_output_small,
-                                nx_small,
-                                ny_small,
-                                RayOidnQuality::Fast,
-                                false,
-                                false, true);
-  }
 #endif
 
   std::vector<random_gen > rngs;
@@ -218,90 +206,6 @@ void pathtracer(std::size_t numbercores, std::size_t nx, std::size_t ny, std::si
   const bool log_sample_progress = progress_log && std::string(progress_log) == "1";
   const auto tracing_started = std::chrono::steady_clock::now();
 
-#ifdef HAS_OIDN
-  auto make_oidn_aux_options = [sample_method,
-                                stratified_x,
-                                stratified_y,
-                                max_depth] (std::size_t samples) {
-    OidnAuxRenderOptions options;
-    options.samples = samples;
-    options.max_depth = max_depth;
-    options.max_dielectric_splits = 1;
-    options.sample_method = sample_method;
-    options.stratified_x = stratified_x;
-    options.stratified_y = stratified_y;
-    return options;
-  };
-
-  auto ensure_full_preview_oidn_aux = [&]() {
-    if(has_media || wavefront || FullPoseShutter::Enabled(*cam)) {
-      if (display.denoise && display.oidn_normal_output && display.oidn_albedo_output)
-        adaptive_pixel_sampler.copy_denoising_features(*display.oidn_normal_output,
-                                                       *display.oidn_albedo_output);
-      display.oidn_aux_dirty = false;
-      return;
-    }
-    if(!display.preview ||
-       !display.denoise ||
-       !display.oidn_aux_dirty ||
-       display.oidn_albedo_output == nullptr ||
-       display.oidn_normal_output == nullptr) {
-      return;
-    }
-    if(display.PollCloseEvent()) {
-      return;
-    }
-    OidnAuxRenderOptions options = make_oidn_aux_options(1);
-    render_oidn_aux_features(numbercores,
-                             nx,
-                             ny,
-                             cam,
-                             fov,
-                             &world,
-                             options,
-                             *display.oidn_normal_output,
-                             *display.oidn_albedo_output,
-                             [&display]() { return display.PollCloseEvent(); });
-    if(display.terminate) {
-      return;
-    }
-    display.MarkOidnAuxClean(false);
-  };
-
-  auto ensure_fast_preview_oidn_aux = [&]() {
-    if(has_media || wavefront || FullPoseShutter::Enabled(*cam)) {
-      if (denoise_fast_preview)
-        adaptive_pixel_sampler_small.copy_denoising_features(oidn_normal_output_small,
-                                                             oidn_albedo_output_small);
-      display.oidn_fast_aux_dirty = false;
-      return;
-    }
-    if(!display.preview ||
-       !denoise_fast_preview ||
-       !display.oidn_fast_aux_dirty) {
-      return;
-    }
-    if(display.PollCloseEvent()) {
-      return;
-    }
-    OidnAuxRenderOptions options = make_oidn_aux_options(1);
-    render_oidn_aux_features(numbercores,
-                             nx_small,
-                             ny_small,
-                             cam,
-                             fov,
-                             &world,
-                             options,
-                             oidn_normal_output_small,
-                             oidn_albedo_output_small,
-                             [&display]() { return display.PollCloseEvent(); });
-    if(display.terminate) {
-      return;
-    }
-    display.MarkOidnAuxClean(true);
-  };
-#endif
-
   auto copy_small_color = [nx_small, ny_small, nx, ny] (RayMatrix& target, RayMatrix& source) {
     Float ratio_x = (Float)nx_small/(Float)nx;
     Float ratio_y = (Float)ny_small/(Float)ny;
@@ -327,6 +231,45 @@ void pathtracer(std::size_t numbercores, std::size_t nx, std::size_t ny, std::si
       }
     }
   };
+
+#ifdef HAS_OIDN
+  // Both preview resolutions follow the current switch. Bind the filter
+  // on first use so a session started with denoise = FALSE can enable it.
+  auto denoise_preview = [&](size_t samples) {
+    if (!display.preview || !display.denoise || display.PollCloseEvent()) return;
+    const bool fast = display.write_fast_output;
+    auto &film = fast ? adaptive_pixel_sampler_small : adaptive_pixel_sampler;
+    auto &filter = fast ? fast_preview_denoiser : *display.denoiser;
+    auto &normal = fast ? oidn_normal_output_small : *display.oidn_normal_output;
+    auto &albedo = fast ? oidn_albedo_output_small : *display.oidn_albedo_output;
+    if (!filter.Ready()) {
+      filter.Setup(film.rgb, albedo, normal, film.draw_rgb_output, film.nx, film.ny,
+                   fast ? RayOidnQuality::Fast : RayOidnQuality::Balanced, false, false);
+    }
+    if (has_media || wavefront || FullPoseShutter::Enabled(*cam)) {
+      film.copy_denoising_features(normal, albedo);
+    } else if (fast ? display.oidn_fast_aux_dirty : display.oidn_aux_dirty) {
+      OidnAuxRenderOptions options;
+      options.samples = 1;
+      options.max_depth = max_depth;
+      options.max_dielectric_splits = 1;
+      options.sample_method = sample_method;
+      options.stratified_x = stratified_x;
+      options.stratified_y = stratified_y;
+      render_oidn_aux_features(numbercores, film.nx, film.ny, cam, fov, &world,
+                               options, normal, albedo, [&display]() { return display.PollCloseEvent(); });
+    }
+    if (display.PollCloseEvent()) return;
+    display.MarkOidnAuxClean(fast);
+    filter.Execute();
+    if (filter.ReportError()) {
+      display.InvalidateOidnAux();
+      return;
+    }
+    if (fast) copy_small_color(adaptive_pixel_sampler.draw_rgb_output, film.draw_rgb_output);
+    display.MarkDenoisedPreviewReady(samples);
+  };
+#endif
 
   std::atomic<bool> render_cancelled(false);
   // Retain worker threads across full-resolution and interactive preview
@@ -601,14 +544,7 @@ void pathtracer(std::size_t numbercores, std::size_t nx, std::size_t ny, std::si
                                      &copy_small_preview,
                                      &adaptive_pixel_sampler,
                                      &adaptive_pixel_sampler_small,
-                                     &display
-#ifdef HAS_OIDN
-                                     ,
-                                     denoise_fast_preview,
-                                     &fast_preview_denoiser,
-                                     &ensure_fast_preview_oidn_aux
-#endif
-                                     ] (size_t s) -> bool {
+                                     &display] (size_t s) -> bool {
     // Show each sample before processing camera input again. Batching several
     // low-resolution samples repeats GPU submission costs and delays movement.
     // Both films now accumulate one sample per display update, so their color,
@@ -624,23 +560,6 @@ void pathtracer(std::size_t numbercores, std::size_t nx, std::size_t ny, std::si
     copy_small_color(adaptive_pixel_sampler.albedoOutput, adaptive_pixel_sampler_small.albedoOutput);
     copy_small_preview();
     adaptive_pixel_sampler.max_s = std::max(adaptive_pixel_sampler.max_s, s + 1);
-#ifdef HAS_OIDN
-    if(denoise_fast_preview) {
-      if(display.PollCloseEvent()) {
-        return true;
-      }
-      ensure_fast_preview_oidn_aux();
-      if(display.PollCloseEvent()) {
-        return true;
-      }
-      fast_preview_denoiser.Execute();
-      if(!fast_preview_denoiser.ReportError()) {
-        copy_small_color(adaptive_pixel_sampler.draw_rgb_output,
-                         adaptive_pixel_sampler_small.draw_rgb_output);
-        display.MarkDenoisedPreviewReady(s + 1);
-      }
-    }
-#endif
     return true;
   };
 
@@ -681,6 +600,22 @@ void pathtracer(std::size_t numbercores, std::size_t nx, std::size_t ny, std::si
     }
   };
 
+  auto render_sample = [&](size_t s) {
+    const bool complete = display.write_fast_output ? render_fast_preview_sample(s) : render_full_sample(s);
+    if (!complete) {
+      finish_preview_termination(s);
+      return false;
+    }
+#ifdef HAS_OIDN
+    denoise_preview(s + 1);
+#endif
+    if (display.PollCloseEvent()) {
+      finish_preview_termination(s + 1);
+      return false;
+    }
+    return true;
+  };
+
   print_time(verbose, "Allocating sampler" );
   if(display.deferred_render) {
     size_t preview_sample = 0;
@@ -692,31 +627,7 @@ void pathtracer(std::size_t numbercores, std::size_t nx, std::size_t ny, std::si
           finish_preview_termination(preview_sample);
           break;
         }
-        bool rendered_sample = false;
-        if(!display.write_fast_output) {
-          rendered_sample = render_full_sample(preview_sample);
-          if(!rendered_sample) {
-            finish_preview_termination(preview_sample);
-            break;
-          }
-          if(display.PollCloseEvent()) {
-            finish_preview_termination(preview_sample + 1);
-            break;
-          }
-#ifdef HAS_OIDN
-          ensure_full_preview_oidn_aux();
-          if(display.PollCloseEvent()) {
-            finish_preview_termination(preview_sample + 1);
-            break;
-          }
-#endif
-        } else {
-          rendered_sample = render_fast_preview_sample(preview_sample);
-        }
-        if(display.PollCloseEvent()) {
-          finish_preview_termination(preview_sample + (rendered_sample ? 1 : 0));
-          break;
-        }
+        if (!render_sample(preview_sample)) break;
         if (display.preview) shutter.Restore();
         display.DrawImage(adaptive_pixel_sampler, adaptive_pixel_sampler_small,
                           preview_sample, pb, false,
@@ -747,31 +658,7 @@ void pathtracer(std::size_t numbercores, std::size_t nx, std::size_t ny, std::si
         if(progress_bar && !display.preview) {
           pb.tick();
         }
-        bool rendered_sample = false;
-        if(!display.write_fast_output) {
-          rendered_sample = render_full_sample(s);
-          if(!rendered_sample) {
-            finish_preview_termination(s);
-            break;
-          }
-          if(display.PollCloseEvent()) {
-            finish_preview_termination(s + 1);
-            break;
-          }
-#ifdef HAS_OIDN
-          ensure_full_preview_oidn_aux();
-          if(display.PollCloseEvent()) {
-            finish_preview_termination(s + 1);
-            break;
-          }
-#endif
-        } else {
-          rendered_sample = render_fast_preview_sample(s);
-        }
-        if(display.PollCloseEvent()) {
-          finish_preview_termination(s + (rendered_sample ? 1 : 0));
-          break;
-        }
+        if (!render_sample(s)) break;
         if (display.preview) shutter.Restore();
         display.DrawImage(adaptive_pixel_sampler, adaptive_pixel_sampler_small,
                           s, pb, progress_bar,
@@ -804,9 +691,16 @@ void pathtracer(std::size_t numbercores, std::size_t nx, std::size_t ny, std::si
         break;
       }
       if(s >= ns && display.timeline) {
+#ifdef HAS_OIDN
+        // A paused timeline can switch denoising without taking another sample.
+        if (!display.HasDenoisedPreview()) denoise_preview(s);
+#endif
         if (display.preview) shutter.Restore();
+        // A held timeline can keep refining ghosts without adding a primary
+        // sample. DrawImage takes the index of the last completed sample.
+        size_t last = s ? s - 1 : 0;
         display.DrawImage(adaptive_pixel_sampler, adaptive_pixel_sampler_small,
-                          s, pb, false, 1, &world, rng_interactive);
+                          last, pb, false, 1, &world, rng_interactive);
         restart_after_preview_change();
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
         continue;
@@ -814,36 +708,12 @@ void pathtracer(std::size_t numbercores, std::size_t nx, std::size_t ny, std::si
       if(progress_bar && !display.preview) {
         pb.tick();
       }
-      bool rendered_sample = false;
-      if(!display.write_fast_output) {
-        rendered_sample = render_full_sample(s);
-        if(!rendered_sample) {
-          finish_preview_termination(s);
-          break;
-        }
-        if(display.PollCloseEvent()) {
-          finish_preview_termination(s + 1);
-          break;
-        }
-#ifdef HAS_OIDN
-        ensure_full_preview_oidn_aux();
-        if(display.PollCloseEvent()) {
-          finish_preview_termination(s + 1);
-          break;
-        }
-#endif
-      } else {
-        rendered_sample = render_fast_preview_sample(s);
-      }
-      if(log_sample_progress && !display.preview && rendered_sample) {
+      if (!render_sample(s)) break;
+      if(log_sample_progress && !display.preview) {
         const double elapsed = std::chrono::duration<double>(
           std::chrono::steady_clock::now() - tracing_started).count();
         Rcpp::Rcout << "Completed sample " << s + 1 << "/" << ns
                     << " after " << elapsed << " tracing seconds\n";
-      }
-      if(display.PollCloseEvent()) {
-        finish_preview_termination(s + (rendered_sample ? 1 : 0));
-        break;
       }
       if (display.preview) shutter.Restore();
       display.DrawImage(adaptive_pixel_sampler, adaptive_pixel_sampler_small,
@@ -866,8 +736,9 @@ void pathtracer(std::size_t numbercores, std::size_t nx, std::size_t ny, std::si
   // Optional headless capture exercises the same RGBA snapshot path as the UI.
   if(const char* capture=std::getenv("RAYRENDER_VOLUME_SNAPSHOT")) {
     if(*capture && display.transparent_volume_background) {
+      display.UpdateGhosts(true);
       display.SetSnapshotFilename(capture);
-      display.CaptureVolumeSnapshot(adaptive_pixel_sampler,adaptive_pixel_sampler.rgb,
+    display.CaptureVolumeSnapshot(adaptive_pixel_sampler,display.PreviewColor(adaptive_pixel_sampler),
                                     adaptive_pixel_sampler.ns,&world,rng_interactive);
       display.SavePreviewSnapshot();
     }

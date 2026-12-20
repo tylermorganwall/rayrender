@@ -8,11 +8,7 @@ samples = if (length(args) > 2L) as.integer(args[3]) else 256L
 options(cores = if (length(args) > 3L) as.integer(args[4]) else 8L)
 dir.create(output, recursive = TRUE, showWarnings = FALSE)
 
-source(system.file(
-  "extdata/petzval-portrait/portrait.R",
-  package = "rayrender",
-  mustWork = TRUE
-))
+source("inst/extdata/petzval-portrait/portrait.R")
 set.seed(42)
 scene = petzval_portrait_scene()
 base = camera_lens("petzval", film_size = 55, focal_distance = 2.88)

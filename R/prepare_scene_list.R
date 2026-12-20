@@ -277,7 +277,7 @@ prepare_scene_list = function(
 
   fov = ifelse(fov < 0, 0, fov)
   if (!is.na(camera_description_file)) {
-    camera_description_file = resolve_lens_file(camera_description_file)
+    camera_description_file = render_lens_file(camera_description_file)
 
     if (file.exists(camera_description_file)) {
       real_camera_info = read_lens_prescription(camera_description_file)

@@ -331,17 +331,6 @@ List render_scene_rcpp(List scene, List camera_info, List scene_info, List rende
     imp_sample_objects.volume_scene->has_media = true;
 #ifdef HAS_OIDN
   bool has_media = imp_sample_objects.volume_scene && imp_sample_objects.volume_scene->has_media;
-  if(denoise) {
-    oidn_denoiser.Setup(rgb_output,
-                        oidn_albedo_output,
-                        oidn_normal_output,
-                        draw_rgb_output,
-                        nx,
-                        ny,
-                        RayOidnQuality::Balanced,
-                        false,
-                        false, true);
-  }
 #endif
   print_time(verbose, "Built Scene BVH" );
   if(print_debug_info) {
@@ -431,6 +420,10 @@ List render_scene_rcpp(List scene, List camera_info, List scene_info, List rende
     parse_preview_text_overlays(render_info);
   std::vector<PreviewLineOverlay> line_overlays =
     parse_preview_line_overlays(render_info);
+  GhostPass ghost_pass(*worldbvh,
+                       imp_sample_objects.volume_scene ? &imp_sample_objects.volume_scene->point_lights : nullptr,
+                       hasbackground ? static_cast<InfiniteAreaLight*>(background_sphere.get()) : nullptr,
+                       pool, wavefront_report.requested);
   preview = preview && debug_channel == 0;
 #ifdef HAS_OIDN
   PreviewDisplay Display(nx,ny, preview, interactive, 
@@ -448,6 +441,7 @@ List render_scene_rcpp(List scene, List camera_info, List scene_info, List rende
                          background_sphere->WorldToObject,
                          auto_exposure);
 #endif
+  Display.ghosts = &ghost_pass;
   Display.navigation_bounds = bounding_box_world;
   Display.ConfigureInteractiveCameras(&cam, vec2f(ortho_dimensions(0), ortho_dimensions(1)));
   if (has_timeline) {
@@ -539,8 +533,8 @@ List render_scene_rcpp(List scene, List camera_info, List scene_info, List rende
   PRINT_CURRENT_MEMORY("After raytracing");
 #ifdef HAS_OIDN
   Display.PollCloseEvent();
-  bool denoise_output = denoise && !Display.terminate;
-  bool use_cached_denoised_preview = denoise &&
+  bool denoise_output = Display.denoise && !Display.terminate;
+  bool use_cached_denoised_preview = Display.denoise &&
     Display.terminate &&
     Display.HasDenoisedPreview();
   if(denoise_output) {
@@ -604,9 +598,7 @@ List render_scene_rcpp(List scene, List camera_info, List scene_info, List rende
                                   _["a"] = alpha_output.ConvertRcpp(),
                                   _["premultiplied"] = integrator_type == IntegratorType::ShadowRays);
   if (debug_channel == 0)
-    GhostOptics::Render(cam.get(), final_image, *worldbvh,
-                        imp_sample_objects.volume_scene ? &imp_sample_objects.volume_scene->point_lights : nullptr,
-                        hasbackground ? static_cast<InfiniteAreaLight*>(background_sphere.get())->light.get() : nullptr);
+    ghost_pass.Finish(cam.get(), final_image);
   if(imp_sample_objects.volume_scene && imp_sample_objects.volume_scene->collect_statistics)
     final_image.attr("volume_statistics")=imp_sample_objects.volume_scene->Statistics();
   if (imp_sample_objects.volume_scene)
@@ -625,7 +617,7 @@ List render_scene_rcpp(List scene, List camera_info, List scene_info, List rende
     if (scene_time) final_image.attr("animation_timing") = AnimationTimingToR(*scene_time);
   }
   if(wavefront_report.requested) {
-    final_image.attr("wavefront") = WavefrontReportToR(wavefront_report);
+    final_image.attr("wavefront") = WavefrontReportToR(wavefront_report, final_image);
   }
   final_image.attr("render_cancelled") = Display.terminate;
   final_image.attr("preview_exposure") = Display.preview_exposure_adjustment;

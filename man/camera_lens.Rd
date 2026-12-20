@@ -28,18 +28,24 @@ prescription and its full-open aperture together.}
 Uses the catalog diagonal, the previous calibration for a saved profile,
 or 22 mm for a custom glass prescription. Use the largest diagonal you
 expect to render. Set the actual film size separately at render time.
-A saved glass profile reuses its calibration unless you supply \code{focal_length}.}
+A saved glass profile reuses its calibration when focal length, film size
+and calibration focus are omitted. Supplying any of these refits it.}
 
 \item{focal_distance}{Default \code{10}. Calibration focus distance in metres.
 Render-time focus, aperture and camera scale are adjustable.}
 
 \item{pupil}{Default \code{NULL}. Use \code{\link[=lens_pupil]{lens_pupil()}} to set the aperture shape
-on a glass or analytic lens. Tilt, squeeze, swirl and other pupil controls
-require an analytic lens.
+on a glass or analytic lens. Both support f-number, iris rotation,
+blade curvature, transmission masks, apodization, central obstruction,
+vignetting, tilt, shift and squeeze. Glass uses a moved sensor and a
+cylindrical converter. Only analytic lenses let you set swirl, field
+curvature and spherical aberration independently.
 Omitted settings keep their preset or saved values.}
 
-\item{adapter}{Default \code{NULL}. One front attachment. Use \code{\link[=lens_adapter_split]{lens_adapter_split()}}
-for two focus planes or \code{\link[=lens_adapter_anamorphic]{lens_adapter_anamorphic()}} for a 1.5x converter.
+\item{adapter}{Default \code{NULL}. One attachment or a list in mounting order,
+starting at the objective and moving toward the scene. Distances are
+measured from the preceding element. Use \code{\link[=lens_adapter_split]{lens_adapter_split()}}
+for two focus planes or \code{\link[=lens_adapter_anamorphic]{lens_adapter_anamorphic()}} for a variable squeeze.
 See \link{lens_adapters} for ideal diopters, converters and prisms. Use
 \code{\link[=lens_adapter_glass]{lens_adapter_glass()}} or \code{\link[=lens_adapter_glass_prism]{lens_adapter_glass_prism()}} to add two
 reflecting surfaces. Omit \code{adapter} to keep a saved attachment or pass

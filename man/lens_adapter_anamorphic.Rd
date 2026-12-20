@@ -2,15 +2,18 @@
 % Please edit documentation in R/lens_adapter_anamorphic.R
 \name{lens_adapter_anamorphic}
 \alias{lens_adapter_anamorphic}
-\title{Mount a 1.5x anamorphic front converter}
+\title{Mount an anamorphic front converter}
 \usage{
-lens_adapter_anamorphic(orientation = "horizontal")
+lens_adapter_anamorphic(orientation = "horizontal", squeeze = 1.5)
 }
 \arguments{
 \item{orientation}{Default \code{"horizontal"}. Direction of optical squeeze.
 Use \code{"vertical"} to rotate the same converter by 90 degrees. To show
-the full gate, multiply the sensor aspect ratio by 1.5 for horizontal
-squeeze or divide it by 1.5 for vertical squeeze.}
+the full gate, multiply the sensor aspect ratio by the squeeze for horizontal
+squeeze or divide it by the squeeze for vertical squeeze.}
+
+\item{squeeze}{Default \code{1.5}. Nominal optical squeeze factor greater than one
+and at most three. Changes cylinder power and spacing together.}
 }
 \value{
 A front attachment for the \code{adapter} argument of \code{\link[=camera_lens]{camera_lens()}}.
@@ -19,6 +22,19 @@ A front attachment for the \code{adapter} argument of \code{\link[=camera_lens]{
 Add a cylindrical front attachment to a glass lens with \code{\link[=camera_lens]{camera_lens()}}.
 It squeezes the direct image and contributes four glass surfaces to any
 enabled internal reflections. The renderer desqueezes the output.
+}
+\details{
+Set \code{focal_distance} to the subject distance in scene units.
+The camera traces rays from an on-axis point at this distance through the
+open pupil. It moves the front cylinder and adjusts film spacing together
+to minimize the RMS spot radius after desqueeze. It repeats this
+adjustment when focus or aperture changes, including a left click in the
+interactive preview. The field of view and effective squeeze can change
+slightly during a focus pull.
+
+Other attachments retain their optical effects. For example, a split
+diopter still changes focus on its covered half. Residual blur depends
+on the lens, aperture, field position and available cylinder travel.
 }
 \examples{
 \dontshow{if (interactive()) withAutoprint(\{ # examplesIf}

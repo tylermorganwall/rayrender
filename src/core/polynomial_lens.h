@@ -16,9 +16,12 @@ using std::floor;
 using std::fmod;
 using std::sin;
 using std::sqrt;
+using MaskPixel = std::array<float, 4>;
+#define IRIS_MAP const MaskPixel *
 #define RAY_PUPIL_CODE(...) __VA_ARGS__
 #include "pupil_ray.inc"
 #undef RAY_PUPIL_CODE
+#undef IRIS_MAP
 }
 namespace front {
 using std::atan2;
@@ -36,13 +39,29 @@ class GhostOptics;
 // Distances are measured in metres from the front rim of the objective.
 struct FrontAttachment {
   front::FrontModel model{};
-  Float frontFromRear = 0, distance = 0;
-  Float PlaneZ(Float rearZ, Float scale) const { return rearZ + scale * frontFromRear + distance; }
+  Float rimOffset = 0, distance = 0;
+  Float PlaneZ(Float vertex, Float scale) const { return vertex + scale * rimOffset + distance; }
   void Apply(Ray &ray, Float planeZ) const;
 };
 
 // Version 1, shared with the Metal camera. Positions are metres at unit camera
 // scale. A cell directory points to ten pairs of float4 quadratic coefficients.
+struct LensIris {
+  pupil::IrisModel model{0,1,0,0,0,0,0,1,0,0};
+  std::vector<pupil::MaskPixel> pixels;
+  pupil::FilmBasis film = pupil::film_basis(0,0,0,0);
+  bool Active() const {
+    return model.shape || model.width || model.obstruction || model.apodization || model.vignette;
+  }
+};
+
+struct LensMount {
+  FrontAttachment ideal{};
+  frontglass::GlassAttachment glass{};
+  int axis = 0;
+  float squeeze = 1.5f;
+};
+
 class PolynomialLens {
 public:
   using Record = std::array<float, 4>;
@@ -57,7 +76,9 @@ public:
   explicit PolynomialLens(pupil::PupilModel model, FrontAttachment filter)
       : attachment(filter), pupilModel(model) {}
   frontglass::GlassAttachment glassAdapter{};
-  float irisShape = 0; // Physical stop mask, using the analytic pupil shape codes.
+  LensIris iris;
+  float squeeze = 1.5f;
+  std::vector<LensMount> stack;
   int adapterAxis = 0; // 0 = bare objective, 1 = horizontal squeeze, 2 = vertical squeeze
   std::shared_ptr<const GhostOptics> ghosts;
   bool HasAnalyticPupil() const { return pupilModel.squeeze > 0; }
@@ -65,7 +86,7 @@ public:
   const FrontAttachment &Attachment() const { return attachment; }
   static PolynomialLens Fit(const RealisticCamera &reference);
   Result Evaluate(const point3f &film, const point3f &rear, Float scale, Float stopRadius,
-                  Float time, Ray *out) const;
+                  Float time, Ray *out, Float *transmission = nullptr) const;
   // Compare identical production pupil samples with the geometric tracer.
   struct Comparison {
     int transmitted = 0, fitted = 0, blocked = 0, mismatches = 0;

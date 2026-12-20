@@ -67,4 +67,5 @@ $(CPP_OBJECTS): core/camera.h math/animatedtransform.h
 # Shared screen projection and occlusion for stills and animation frames.
 render_scene_rcpp.o render_animation_rcpp.o: screen_overlays.h
 
-core/ghost_optics.o core/ghost_render.o core/camera.o polynomial_lens_rcpp.o render_scene_rcpp.o render_animation_rcpp.o: core/ghost_optics.h core/ghost_adapter.inc
+core/ghost_optics.o core/ghost_render.o core/PreviewDisplay.o core/camera.o polynomial_lens_rcpp.o render_scene_rcpp.o render_animation_rcpp.o: core/ghost_optics.h core/ghost_adapter.inc
+core/ghost_render.o: core/ghost_metal.h core/ghost_layout.inc core/ghost_wavelet.h

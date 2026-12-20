@@ -26,7 +26,10 @@ generate_camera_motion(
   damp_motion = FALSE,
   damp_magnitude = 0.1,
   progress = TRUE,
-  smooth_orientation = TRUE
+  smooth_orientation = TRUE,
+  focal_lengths = NULL,
+  f_numbers = NULL,
+  isos = NULL
 )
 }
 \arguments{
@@ -38,7 +41,8 @@ dataframe of the keyframe output from an interactive rayrender session (`ray_key
 for the animation. A list or 3-column XYZ matrix
 of `lookat` points. Must be the same number of points as `positions`.}
 
-\item{apertures}{Default `0`. A numeric vector of aperture values.}
+\item{apertures}{Default `0`. Aperture values. When omitted a photographic
+camera uses the saved lens opening.}
 
 \item{fovs}{Default `40`. A numeric vector of field of view values.}
 
@@ -105,6 +109,13 @@ paths use periodic orientation tangents. Set this to `FALSE` to interpolate look
 directly with the selected `type`. Identical lookat targets at adjacent keyframes
 stay fixed throughout that interval before damping. Damping is applied last to
 the complete motion, so transitions into and out of a fixed target remain smoothed.}
+
+\item{focal_lengths}{Default `NULL`. Lens focal lengths in mm. Numeric
+settings are interpolated linearly over the output frames.}
+
+\item{f_numbers}{Default `NULL`. Working f-numbers. Use instead of apertures.}
+
+\item{isos}{Default `NULL`. Positive ISO exposure settings.}
 }
 \value{
 Data frame of camera positions, orientations, apertures, focal distances, and field of views

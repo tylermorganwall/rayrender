@@ -162,15 +162,15 @@ PolynomialLens::PolynomialLens(Records data, FrontAttachment filter)
 
 PolynomialLens::Result PolynomialLens::Evaluate(const point3f &film, const point3f &rear,
                                                 Float scale, Float stopRadius, Float time,
-                                                Ray *out) const {
+                                                Ray *out, Float *transmission) const {
   if (stopRadius < 0)
     return Result::fallback;
   // Intersect the same incident ray with the calibration film plane. Focusing
   // translates this plane relative to the rear vertex; no coefficients change.
   const auto &meta = records[0];
   Float px = rear[0] / scale, py = rear[1] / scale;
-  Float fx = px + (film[0] - rear[0]) * meta[0] / rear[2];
-  Float fy = py + (film[1] - rear[1]) * meta[0] / rear[2];
+  Float fx = px + (film[0] - rear[0]) * meta[0] / (rear[2] - film[2]);
+  Float fy = py + (film[1] - rear[1]) * meta[0] / (rear[2] - film[2]);
   Float radius = std::sqrt(fx * fx + fy * fy);
   Float field = radius * fields / meta[1];
   if (!(field >= 0 && field < fields))
@@ -200,11 +200,12 @@ PolynomialLens::Result PolynomialLens::Evaluate(const point3f &film, const point
     return Result::blocked;
   if (stop >= stopRadius - cell[1])
     return Result::fallback;
-  if (irisShape != 0) {
+  if (iris.Active()) {
     float mask = pupil::fitted_pupil_mask(origin[3], direction[3], tangent, cs, sn,
-                                         stopRadius, irisShape, cell[1]);
+                                         stopRadius, iris.model, iris.pixels.data(), cell[1]);
     if (mask < 0) return Result::fallback;
     if (mask == 0) return Result::blocked;
+    if (transmission) *transmission = mask;
   }
   if (tangent < 0) {
     origin[1] = -origin[1];
@@ -226,10 +227,10 @@ PolynomialLens::Comparison PolynomialLens::Compare(const RealisticCamera &cam, i
   for (int i = 0; i < samples; ++i) {
     Float u = uniform(), v = uniform();
     auto film = extent.Lerp(point2f(u, v));
-    point3f origin(film[0], film[1], 0);
+    point3f origin = cam.FilmPoint(film);
     u = uniform();
     v = uniform();
-    auto rear = cam.SampleExitPupil(film, point2f(u, v), nullptr);
+    auto rear = cam.SampleExitPupil(point2f(origin[0],origin[1]), point2f(u, v), nullptr);
     Ray exact, fitted;
     bool transmitted = cam.TraceLensesFromFilm(Ray(origin, unit_vector(rear - origin)), &exact);
     auto result =

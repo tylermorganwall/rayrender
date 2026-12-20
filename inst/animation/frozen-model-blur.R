@@ -1,5 +1,5 @@
 # Run with the authored walking GLB from the Blender example generator:
-# Rscript frozen-model-blur.R /path/to/rayrender-cycles output-directory
+# Rscript inst/animation/frozen-model-blur.R /path/to/rayrender-cycles output-directory
 # The output contains ordinary PNG frames and a side-by-side blur comparison.
 library(rayrender)
 
@@ -7,10 +7,7 @@ library(rayrender)
 #' @return A scene with two independently phased walkers and a fast moving sphere.
 #' @keywords internal
 frozen_model_blur_scene = function(asset_dir) {
-  source(
-    system.file("animation", "blender-models.R", package = "rayrender"),
-    local = TRUE
-  )
+  source("inst/animation/blender-models.R", local = TRUE)
   walkers = blender_walk_scene(asset_dir)
   # The moving sphere has no internal pose; its entire motion is sampled over
   # the shutter. The walkers retain only their outer placement motion blur.

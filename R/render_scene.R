@@ -15,22 +15,34 @@
 #' The total number of samples in this case will be the product of the two numbers.
 #' @param preview Default `interactive()`. Whether to display a real-time progressive preview of the render. Press ESC to cancel the render.
 #' If `deferred_render = TRUE`, the preview stays interactive until the final render is explicitly started.
+#' Lenses with \code{\link{lens_ghosts}()} enabled show reflections in the preview and in
+#' Shift+Enter snapshots. A deferred preview or paused timeline keeps refining
+#' reflections beyond the configured ghost sample count. Return keeps the
+#' samples collected in the deferred preview for the final render.
+#' Press G to hide them and pause ghost sampling. Press G again to resume.
+#' The final image follows the toggle. The saved lens profile stays unchanged.
 #' @param interactive Default `TRUE`. Enable camera and keyboard controls when the
 #' preview is open. See Interactive preview controls in Details.
 #' @param deferred_render Default `FALSE`. If `TRUE` and interactive preview is enabled, rayrender will keep
 #' updating the progressive preview until Return is pressed. Pressing Return toggles the full render in the
 #' same window; pressing Return again returns to deferred mode.
-#' @param denoise Default `TRUE`. Whether to de-noise the final image and preview images. Note, this requires
-#' the free Intel Open Image Denoise (OIDN) library be installed on your system. Pre-compiled binaries can be installed from
-#' ppenimagedenoise.org, as well as . Linking during rayrender installation is done by defining the environment variable
-#' OIDN_PATH (set it in the .Renviron file by calling `usethis::edit_r_environ()`) to the top-level directory for OIDN (the directory containing the "lib", "bin", and "include"
-#' directories) and re-installing this package from source.
+#' @param denoise Default `TRUE`. Denoise the scene in the preview and final image.
+#' Press N in the interactive preview to toggle denoising without restarting
+#' sampling. The final image uses the last setting. Lens ghosts have their own
+#' reconstruction and remain independent of this switch.
+#' Use \code{\link{has_denoiser}()} to check for Intel Open Image Denoise
+#' (OIDN) support. For a source installation, set \code{OIDN_PATH} in
+#' \file{.Renviron} to the OIDN directory containing \file{lib}, \file{bin}
+#' and \file{include}, then reinstall rayrender.
 #' @param camera_description_file Default `NA`. A photographic lens ID from \code{\link{camera_lenses_available}},
 #' a lens description file, or a profile from \code{\link{camera_lens}}
-#' (including optional reflections).
+#' (including optional reflections). Glass IDs use a polynomial profile fitted
+#' once per session. Pass the original four-column file path for direct
+#' surface tracing. Explicit camera arguments replace individual settings
+#' on a stored camera and retain the remaining pose and lens settings.
 #' @param camera_scale Default `1`. Amount to scale the camera up or down in size. Use this rather than scaling a
 #' scene.
-#' @param iso Default `100`. Camera exposure.
+#' @param iso Default `100`. ISO sensitivity. Doubling this value doubles linear exposure.
 #' @param auto_exposure Default `FALSE`. If `TRUE`, automatically adjust the exposure with
 #' `rayimage::render_exposure(auto = TRUE)`. If `preview = TRUE`, the preview window exposure
 #' is calibrated from the 90\% luminance quantile of the first rendered frame.
@@ -57,8 +69,15 @@
 #' @param lookat Default `c(0,0,0)`. Location where the camera is pointed.
 #' @param camera_flip_x Default `FALSE`. Reverse horizontal film coordinates before tracing.
 #' @param camera_up Default `c(0,1,0)`. Vector indicating the "up" position of the camera.
-#' @param aperture Default `0.1`. Aperture of the camera. Smaller numbers will increase depth of field, causing
-#' less blurring in areas not in focus.
+#' @param f_number Default `NULL`. Working f-number for a photographic lens,
+#'   measured at infinity before front attachments. Use either this or
+#'   `aperture`. A lower value requires a wider entrance pupil.
+#' @param focal_length Default `NULL`. Focal length in mm. The zoom ID moves
+#'   its lens groups. Other glass designs scale uniformly. A motion track
+#'   accepts one value per row for focal length, f-number and ISO.
+#' @param aperture Default `NULL`. Stop diameter in mm for a photographic
+#'   lens. Uses its saved opening or full aperture. A static perspective
+#'   camera defaults to 0.1. Smaller apertures increase depth of field.
 #' @param clamp_value Default `Inf`. If a bright light or a reflective material is in the scene, occasionally
 #' there will be bright spots that will not go away even with a large number of samples. These
 #' can be removed (at the cost of slightly darkening the image) by setting this to a small number greater than 1.
@@ -98,11 +117,11 @@
 #'   With explicit time, NULL resolves to c(0, 0), a frozen snapshot. Offsets are
 #'   stored as frame-relative floats; absolute scene time remains double precision.
 #'   Moving perspective, orthographic, and panoramic cameras sample all authored
-#'   keys within the exposure. Physical cameras support authored playback and exact rigid
-#'   exposure with constant aperture and focus. Varying physical optics support
-#'   zero-width snapshots in preview and offline rendering. Each optics change
-#'   prepares the complete lens and pupil bounds before display, which can make
-#'   playback slow. Nonzero-width exposure with varying physical optics is rejected.
+#'   keys within the exposure. A moving physical camera with constant
+#'   optics samples the pose per ray. When focus, aperture, zoom or ISO
+#'   changes during exposure, the offline renderer integrates up to eight
+#'   timed optical configurations in linear light. Use a zero-width exposure
+#'   for interactive playback of a focus pull.
 #'   Explicit time rejects explicitly supplied legacy shutter controls.
 #'   In explicit-time mode, physical lens cameras use unit exposure weighting;
 #'   offsets select poses and ISO controls brightness. Legacy exposure weighting
@@ -115,8 +134,10 @@
 #' full frame-to-frame motion interval, `2` samples one-half, and `4` samples
 #' one-quarter. Higher values produce less motion blur. `Inf` disables temporal
 #' motion blur. This does not affect exposure or brightness.
-#' @param focal_distance Default `NULL`, automatically set to the `lookfrom-lookat` distance unless
-#' otherwise specified.
+#' @param focal_distance Default `NULL`. Uses the distance from `lookfrom` to
+#' `lookat` unless otherwise specified. A glass lens adjusts its film spacing to
+#' minimize the RMS radius of an on-axis point at this distance, at the chosen
+#' aperture. An anamorphic converter also adjusts its internal air gap.
 #' @param ortho_dimensions Default `c(1,1)`. Width and height of the orthographic camera, used when
 #' `fov = 0` or when the interactive viewer switches to orthographic projection.
 #' @param tonemap Default `raw`, no tonemapping. Choose the tone mapping function,
@@ -148,8 +169,11 @@
 #' an image showing the differential `u` and `u` coordinates. If `color`, function will return the raw albedo
 #' values (with white for `metal` and `dielectric` materials).
 #' @param plot_scene Default `TRUE`. Whether to plot the rendered scene.
-#' @param parallel Default `TRUE`. If `FALSE`, it will use all available cores to render the image
-#'  (or the number specified in `options("cores")` or `options("Ncpus")` if that option is not `NULL`).
+#' @param parallel Default `TRUE`. Use multiple CPU workers for rendering,
+#'   including lens ghosts. Set the worker count with `options(cores = 8)`.
+#'   If unset, rayrender uses `getOption("Ncpus")` or the detected core count.
+#'   `FALSE` limits CPU rendering to one worker. Use `integrator_type = "nee"`
+#'   to select the CPU even when Metal is available.
 #' @param bvh_type Default `"sah"`, "surface area heuristic". Method of building the bounding volume
 #' hierarchy used for scene objects and meshes. `"equal"` uses equal-count splits;
 #' `"hlbvh"` builds Morton-code treelets in parallel on the CPU, then joins them
@@ -190,7 +214,7 @@
 #' Shift-W/Shift-S = Pitch Camera Forward/Back, Shift-A/Shift-D = Roll Camera Left/Right,
 #' E = 2x Speed (max 128), C = 0.5x Speed (min 1/128), Up Key = Zoom In (decrease FOV), Down Key = Zoom Out (increase FOV),
 #' Left Key = Decrease Aperture, Right Key = Increase Aperture, 1 = Decrease Focal Distance, 2 = Increase Focal Distance,
-#' 3/4 = Rotate Environment Light,
+#' 3/4 = Rotate Environment Light, G = Toggle Lens Ghosts, N = Toggle Scene Denoising,
 #' Right bracket/left bracket = Increase/Decrease Preview Exposure, Shift + right bracket/left bracket = Increase/Decrease shutter speed,
 #' Shift-Enter = Save Preview Snapshot, R = Reset Camera,
 #' Return = Toggle between deferred and final render if `deferred_render = TRUE`, TAB: Toggle Orbit Mode,
@@ -225,14 +249,16 @@
 #'
 #' With \code{integrator_type = "nee"}, clicks select the first point where accumulated volume opacity
 #' reaches 15\%, or the first ordinary surface if reached sooner. Picking integrates extinction
-#' deterministically with a fixed shutter sample and a centered lens sample. Thin or empty regions
+#' deterministically with a fixed shutter sample. A fitted lens tries the center
+#' of the pupil first, then searches outward if the center is blocked. Thin or empty regions
 #' allow selection of surfaces behind them; invisible container faces are skipped. Clicking the
 #' background without reaching this opacity turns perspective and panoramic cameras toward that
 #' direction, preserving focal distance and orbit radius. Orthographic background clicks leave the
 #' view unchanged. Selected surface and volume points remain the orbit center when rotating.
 #' Right clicking preserves the focal distance until the next orbit movement.
-#' Some options aren't available for all cameras. When using a realistic camera,
-#' the aperture and field of view cannot be changed from their initial settings.
+#' Left clicking aims the lens at the selected point and focuses at its distance.
+#' A glass lens keeps its focal length and aperture during this adjustment.
+#' Left and right arrows change the stop and repeat the focus calculation.
 #' }
 #'
 #' \subsection{Rendering integrators}{
@@ -455,7 +481,7 @@ render_scene = function(
   lookfrom = c(0, 1, -10),
   lookat = c(0, 0, 0),
   camera_up = c(0, 1, 0),
-  aperture = 0.1,
+  aperture = NULL,
   clamp_value = Inf,
   filename = NA,
   backgroundhigh = "#80b4ff",
@@ -492,7 +518,9 @@ render_scene = function(
   timeline = NULL,
   fps = 30,
   shutter_offsets = NULL,
-  animation_motion_blur = c("full", "placement")
+  animation_motion_blur = c("full", "placement"),
+  f_number = NULL,
+  focal_length = NULL
 ) {
   saved_call = saved_scene_render_call(
     scene,
@@ -549,15 +577,6 @@ render_scene = function(
     camera_flip_x = !missing(camera_flip_x),
     filename = filename_supplied
   )
-  legacy_camera_geometry_supplied = any(legacy_camera_supplied[c(
-    "lookfrom",
-    "lookat",
-    "camera_up",
-    "fov",
-    "aperture",
-    "focal_distance",
-    "ortho_dimensions"
-  )])
   metadata_supplied = legacy_camera_supplied[c(
     "camera_description_file",
     "camera_scale",
@@ -585,46 +604,38 @@ render_scene = function(
   metadata_supplied[["shutter_speed"]] = shutter_speed_supplied
   scene_camera_available = length(ray_scene_cameras(scene)) > 0 ||
     !is.null(camera_arg)
-  legacy_filename = if (
-    !legacy_camera_geometry_supplied &&
-      scene_camera_available
-  ) {
-    NA_character_
-  } else {
-    filename
+  legacy_camera = if (!scene_camera_available) {
+    render_scene_legacy_camera(
+      scene = scene,
+      supplied = legacy_camera_supplied,
+      lookfrom = lookfrom,
+      lookat = lookat,
+      camera_up = camera_up,
+      fov = fov,
+      aperture = aperture,
+      focal_distance = focal_distance,
+      ortho_dimensions = ortho_dimensions,
+      filename = filename,
+      camera_description_file = camera_description_file,
+      camera_scale = camera_scale,
+      iso = iso,
+      film_size = film_size,
+      shutteropen = shutteropen,
+      shutterclose = shutterclose,
+      camera_motion_blur = camera_motion_blur,
+      shutter_speed = camera_shutter_speed,
+      camera_flip_x = camera_flip_x,
+      message_cornell = is.null(camera_arg) &&
+        length(ray_scene_cameras(scene)) == 0
+    )
   }
-  legacy_camera = render_scene_legacy_camera(
-    scene = scene,
-    supplied = legacy_camera_supplied,
-    lookfrom = lookfrom,
-    lookat = lookat,
-    camera_up = camera_up,
-    fov = fov,
-    aperture = aperture,
-    focal_distance = focal_distance,
-    ortho_dimensions = ortho_dimensions,
-    filename = legacy_filename,
-    camera_description_file = camera_description_file,
-    camera_scale = camera_scale,
-    iso = iso,
-    film_size = film_size,
-    shutteropen = shutteropen,
-    shutterclose = shutterclose,
-    camera_motion_blur = camera_motion_blur,
-    shutter_speed = camera_shutter_speed,
-    camera_flip_x = camera_flip_x,
-    message_cornell = is.null(camera_arg) &&
-      length(ray_scene_cameras(scene)) == 0
-  )
   cameras = resolve_scene_camera(
     scene = scene,
     camera = camera_arg,
-    legacy_camera = legacy_camera,
-    legacy_camera_supplied = legacy_camera_geometry_supplied,
     allow_all = TRUE,
     default_camera = legacy_camera
   )
-  if (!legacy_camera_geometry_supplied) {
+  if (scene_camera_available) {
     cameras = lapply(
       cameras,
       apply_camera_overrides,
@@ -633,6 +644,23 @@ render_scene = function(
     )
   }
 
+  cameras = lapply(
+    cameras,
+    override_camera_motion,
+    values = list(
+      lookfrom = lookfrom,
+      lookat = lookat,
+      camera_up = camera_up,
+      fov = fov,
+      ortho_dimensions = ortho_dimensions,
+      focal_distance = focal_distance,
+      aperture = aperture,
+      f_number = f_number,
+      focal_length = focal_length,
+      iso = iso
+    ),
+    supplied = names(as.list(match.call())[-1L])
+  )
   if (!is.null(time)) {
     if (!is.null(timeline)) {
       validate_relative_scene_times(c(
@@ -648,6 +676,7 @@ render_scene = function(
       shutter_offsets = timing$offsets
     )
   }
+  cameras = lapply(cameras, resolve_camera_optics)
   if (length(cameras) > 1) {
     validate_camera_output_filenames(
       cameras,
@@ -919,6 +948,8 @@ HAS_OIDN: %s
       "Move:       W/A/S/D horizontal | Q/Z vertical | E/C speed | F fast travel",
       "Look:       Shift-W/S pitch | Shift-A/D roll | Tab toggle orbit",
       "Lens/Env:   Up/Down FOV | Left/Right aperture | 1/2 focal | 3/4 env rotate",
+      "Ghosts:     G toggle lens ghosts",
+      if (has_denoiser()) "Denoising:  N toggle scene denoising",
       if (is.null(timeline)) {
         "Keyframes:  K save | L last | Shift-L loop | </> prev/next | / delete | M preview/cancel"
       } else {
@@ -1080,12 +1111,23 @@ HAS_OIDN: %s
   debug_channel = scene_info$debug_channel # converted to numeric
 
   #Pathtrace Scene
-  rgb_mat = render_scene_rcpp(
-    scene = processed_scene,
-    camera_info = camera_info,
-    scene_info = scene_info,
-    render_info = render_info
-  )
+  rgb_mat = if (isTRUE(selected_camera$variable_exposure)) {
+    render_optical_exposure(
+      selected_camera,
+      frame,
+      processed_scene,
+      camera_info,
+      scene_info,
+      render_info
+    )
+  } else {
+    render_scene_rcpp(
+      scene = processed_scene,
+      camera_info = camera_info,
+      scene_info = scene_info,
+      render_info = render_info
+    )
+  }
   screen_camera_info = attr(rgb_mat, "screen_camera_info")
   if (!is.null(screen_camera_info)) {
     camera_info$screen_camera_origin = screen_camera_info$origin

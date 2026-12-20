@@ -811,7 +811,7 @@ collect_sources = function(subdir, pattern) {
   file.path(subdir, files)
 }
 
-# Metal is optional for BVH construction and wavefront rendering. Probe Objective-C++ and
+# Metal is optional for BVH construction, wavefront rendering and lens ghosts. Probe Objective-C++ and
 # frameworks, not a discrete GPU: a build machine need not have a usable device.
 METAL_OBJECTS = ""
 if (
@@ -840,11 +840,11 @@ if (
     "-framework",
     "Metal"
   )
-  METAL_OBJECTS = "core/hlbvh_metal.o core/wavefront_metal.o"
+  METAL_OBJECTS = "core/hlbvh_metal.o core/wavefront_metal.o core/ghost_metal.o"
   source("tools/config/openpbr-metal.R", local = TRUE)
   write_openpbr_metal(CXX_COMMAND, "src/core/wavefront_openpbr_generated.inc")
   message(
-    "*** configure: enabling optional Metal BVH construction and wavefront rendering"
+    "*** configure: enabling optional Metal BVH construction, wavefront rendering and lens ghosts"
   )
 }
 

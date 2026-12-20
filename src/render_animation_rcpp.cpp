@@ -399,6 +399,15 @@ List render_animation_rcpp(List scene, List camera_info, List scene_info, List r
     if(shutter_endpoints.nrow() != motion_frame_count || shutter_endpoints.ncol() != 11)
       stop("Camera shutter endpoints must have one row per camera frame and 11 columns.");
   }
+  // Use independent spatial samples at each midpoint of a varying exposure.
+  const bool exposure_batch = render_info.containsElementNamed("exposure_samples");
+  IntegerVector exposure_counts;
+  if (exposure_batch) {
+    exposure_counts = as<IntegerVector>(render_info["exposure_samples"]);
+    if (exposure_counts.size() != motion_frame_count ||
+        std::any_of(exposure_counts.begin(), exposure_counts.end(), [](int n) { return n < 1; }))
+      stop("Invalid optical exposure sample counts.");
+  }
   int n_frames = end_frame;
   List output_frames(n_frames - start_frame);
   int output_frame_index = 0;
@@ -599,11 +608,13 @@ List render_animation_rcpp(List scene, List camera_info, List scene_info, List r
   // display-space layers separate from HDR pixels until after tonemapping.
   const auto text_overlays = parse_preview_text_overlays(render_info);
   const auto line_overlays = parse_preview_line_overlays(render_info);
+  GhostPass ghost_pass(*worldbvh,
+                       imp_sample_objects.volume_scene ? &imp_sample_objects.volume_scene->point_lights : nullptr,
+                       hasbackground ? static_cast<InfiniteAreaLight*>(background_sphere.get()) : nullptr,
+                       pool, wavefront_report.requested);
   auto attach_frame_overlays = [&](List image, RayCamera* frame_camera) {
     if (debug_channel == 0)
-      GhostOptics::Render(frame_camera, image, *worldbvh,
-                          imp_sample_objects.volume_scene ? &imp_sample_objects.volume_scene->point_lights : nullptr,
-                          hasbackground ? static_cast<InfiniteAreaLight*>(background_sphere.get())->light.get() : nullptr);
+      ghost_pass.Finish(frame_camera, image);
     // Overlay visibility must not change the renderer's sampling sequence.
     random_gen overlay_rng(0);
     if (!text_overlays.empty()) {
@@ -616,12 +627,33 @@ List render_animation_rcpp(List scene, List camera_info, List scene_info, List r
     }
   };
 
-  // All frames in this native batch share the lens descriptor and film setup.
-  // Reuse the most recently initialized optics when only rigid pose/time changes.
-  // Variable-optics snapshots still construct their exact lens configuration.
-  const auto polynomial = ReadPolynomialLens(realCameraInfo);
+  // Keep one initialized camera for repeated optical settings. Changing
+  // the zoom swaps both the prescription and its matching transfer table.
+  List lenses = camera_info.containsElementNamed("frame_lenses") ?
+    as<List>(camera_info["frame_lenses"]) : List::create();
+  IntegerVector lens_ids = lenses.size() ? as<IntegerVector>(camera_movement["lens_index"]) : IntegerVector();
+  NumericVector frame_iso = camera_movement.containsElementNamed("iso") ?
+    as<NumericVector>(camera_movement["iso"]) : NumericVector();
+  if ((lenses.size() && lens_ids.size() != cam_x.size()) ||
+      (frame_iso.size() && frame_iso.size() != cam_x.size()))
+    stop("Incomplete optical animation track.");
+  auto polynomial = ReadPolynomialLens(realCameraInfo);
+  int currentLens = -1;
+  Float currentISO = iso;
   std::unique_ptr<RealisticCamera> physical_optics;
   auto make_frame_camera = [&](int frame) -> std::unique_ptr<RayCamera> {
+    Float sensitivity = frame_iso.size() ? frame_iso[frame] / 100 : iso;
+    if (sensitivity != currentISO) {
+      physical_optics.reset();
+      currentISO = sensitivity;
+    }
+    if (lenses.size() && currentLens != lens_ids[frame]) {
+      currentLens = lens_ids[frame];
+      if (currentLens < 1 || currentLens > lenses.size()) stop("Invalid lens index.");
+      realCameraInfo = as<NumericMatrix>(lenses[currentLens-1]);
+      polynomial = ReadPolynomialLens(realCameraInfo);
+      physical_optics.reset();
+    }
     point3f position(cam_x(frame),cam_y(frame),cam_z(frame));
     point3f target(cam_dx(frame),cam_dy(frame),cam_dz(frame));
     vec3f up(cam_upx(frame),cam_upy(frame),cam_upz(frame));
@@ -635,7 +667,7 @@ List render_animation_rcpp(List scene, List camera_info, List scene_info, List r
     }
     auto result=make_animation_camera(position,target,up,cam_fov(frame),cam_aperture(frame),
       cam_focal(frame),cam_orthox(frame),cam_orthoy(frame),nx,ny,shutteropen,shutterclose,
-      realCameraInfo,polynomial,film_size,camera_scale,iso,shutter_speed,camera_flip_x,transformCache);
+      realCameraInfo,polynomial,film_size,camera_scale,sensitivity,shutter_speed,camera_flip_x,transformCache);
     if (explicit_time)
       if (auto *physical=dynamic_cast<RealisticCamera *>(result.get()))
         physical_optics=std::make_unique<RealisticCamera>(*physical);
@@ -655,7 +687,8 @@ List render_animation_rcpp(List scene, List camera_info, List scene_info, List r
         shutterclose = Float(frame_times[i] + shutter_offsets[1]);
         scene_time->UpdateGeometry(absolute_frame_times[i], Float(frame_times[i]), shutteropen, shutterclose);
       }
-      random_gen frame_rng(frame_seed);
+      if (exposure_batch) ns = exposure_counts[i];
+      random_gen frame_rng(frame_seed + (exposure_batch ? 0x9e3779b9u * i : 0u));
       random_gen* rng_for_frame = has_frame_seed ? &frame_rng : &rng;
       if(progress_bar) {
         pb_frames.tick();
@@ -746,7 +779,8 @@ List render_animation_rcpp(List scene, List camera_info, List scene_info, List r
         shutterclose = Float(frame_times[i] + shutter_offsets[1]);
         scene_time->UpdateGeometry(absolute_frame_times[i], Float(frame_times[i]), shutteropen, shutterclose);
       }
-      random_gen frame_rng(frame_seed);
+      if (exposure_batch) ns = exposure_counts[i];
+      random_gen frame_rng(frame_seed + (exposure_batch ? 0x9e3779b9u * i : 0u));
       random_gen* rng_for_frame = has_frame_seed ? &frame_rng : nullptr;
       if(progress_bar) {
         pb_frames.tick();
@@ -762,10 +796,11 @@ List render_animation_rcpp(List scene, List camera_info, List scene_info, List r
       Float orthoy = cam_orthoy(i);
 
       int current_camera_type = animation_camera_type(fov);
+      ghost_pass.Reset();
       RayCamera* frame_cam = nullptr;
       std::unique_ptr<RayCamera> frame_cam_storage;
       if(persistent_preview) {
-        if(preview_cam_initialized && !explicit_time &&
+        if(preview_cam_initialized && !explicit_time && !frame_iso.size() && !lenses.size() &&
            current_camera_type == preview_camera_type &&
            can_update_animation_camera(current_camera_type) &&
            same_animation_up(camera_up, preview_camera_up)) {
@@ -856,6 +891,7 @@ List render_animation_rcpp(List scene, List camera_info, List scene_info, List r
                                        &oidn_normal_output,
                                        denoise_frame);
         }
+        preview_display->ghosts = &ghost_pass;
         preview_display->SetTextOverlays(text_overlays);
         preview_display->SetLineOverlays(line_overlays);
         pathtracer(numbercores, nx, ny, ns, debug_channel,
@@ -901,6 +937,7 @@ List render_animation_rcpp(List scene, List camera_info, List scene_info, List r
         } else {
           preview_display->SetCamera(frame_cam);
         }
+        preview_display->ghosts = &ghost_pass;
         preview_display->SetTextOverlays(text_overlays);
         preview_display->SetLineOverlays(line_overlays);
         pathtracer(numbercores, nx, ny, ns, debug_channel,
@@ -986,7 +1023,7 @@ List render_animation_rcpp(List scene, List camera_info, List scene_info, List r
       RObject frame_output = post_process_frame(temp, debug_channel, frame_filename, as<std::string>(tonemap(0)), bloom,
                        transparent_background, write_current_image, plot_scene);
       if (wavefront_report.requested)
-        frame_output.attr("wavefront") = WavefrontReportToR(wavefront_report);
+        frame_output.attr("wavefront") = WavefrontReportToR(wavefront_report, temp);
       if (scene_time && benchmark_timing)
         frame_output.attr("animation_timing") = AnimationTimingToR(*scene_time);
       store_frame_output(frame_output, frame_filename, write_current_image);
@@ -1006,7 +1043,7 @@ List render_animation_rcpp(List scene, List camera_info, List scene_info, List r
       RObject frame_output = post_process_frame(temp, debug_channel, frame_filename, as<std::string>(tonemap(0)), bloom,
                        transparent_background, write_current_image, plot_scene);
       if (wavefront_report.requested)
-        frame_output.attr("wavefront") = WavefrontReportToR(wavefront_report);
+        frame_output.attr("wavefront") = WavefrontReportToR(wavefront_report, temp);
       if (scene_time && benchmark_timing)
         frame_output.attr("animation_timing") = AnimationTimingToR(*scene_time);
       store_frame_output(frame_output, frame_filename, write_current_image);

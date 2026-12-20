@@ -1,0 +1,5 @@
+^inst/extdata/(spectral|petzval-portrait)($|/)
+^inst/animation/(?!fixtures($|/rigid[.]gltf$))
+^inst/doc/(?!(composable-textures|model-animation|lens-adapters)[.](html|Rmd|R)$)
+^inst/(examples|tests|testdata)($|/)
+/(?:[.]DS_Store|[.]Rhistory)$

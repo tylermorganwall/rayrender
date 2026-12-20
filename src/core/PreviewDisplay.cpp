@@ -1,4 +1,5 @@
 #include "Rcpp.h"
+#include "ghost_optics.h"
 #include "../core/PreviewDisplay.h"
 #include "../animation_rcpp.h"
 #include "../math/mathinline.h"
@@ -14,6 +15,7 @@
 #include <stdexcept>
 
 #ifdef NOT_CRAN
+#include "wavefront.h"
 #include "../hitables/infinite_area_light.h"
 #include "../hitables/sphere.h"
 #include "../materials/material.h"
@@ -82,7 +84,7 @@ std::string PreviewDisplay::AtmosphereStatusText() const {
 
 static point3f PreviewCameraLookat(RayCamera* cam) {
   point3f origin = cam->get_origin(), pivot = cam->get_lookat();
-  vec3f forward = unit_vector(cam->get_fov() < 0 ? -cam->get_w() : cam->get_w());
+  vec3f forward = unit_vector(cam->get_w());
   vec3f to_pivot = pivot - origin;
   if(to_pivot.length() > 0 && dot(unit_vector(to_pivot), forward) > .999999f) {
     return pivot;
@@ -144,8 +146,8 @@ bool PreviewDisplay::PickCameraTarget(Float u, Float v, bool update_focus, hitab
         cam->get_iso(),timeline_scene_time->ray_anchor,timeline_scene_time->ray_anchor,
         cam->get_camera_flip_x(),timeline_physical_camera ? timeline_physical_camera.get() : physical);
       snapshot->scene_camera_time = timeline_scene_time;
-      CameraSample sample(point2f(1-u,1-v),point2f(.5,.5),0);
-      if (!(snapshot->GenerateRay(sample,&ray) > 0)) return false;
+      auto *lens = dynamic_cast<RealisticCamera *>(snapshot.get());
+      if (!lens || !lens->GeneratePickRay(point2f(1-u,1-v), 0, &ray)) return false;
     } catch (const std::exception &error) {
       Rprintf("Unable to prepare physical-camera picking: %s\n",error.what());
       return false;
@@ -155,12 +157,8 @@ bool PreviewDisplay::PickCameraTarget(Float u, Float v, bool update_focus, hitab
       timeline_scene_time->ray_anchor, u, v, point3f(0), Float(width)/Float(height),
       cam->get_iso(), cam->get_camera_flip_x());
   } else if(fov < 0) {
-    // Match GenerateRay's film convention, using the center of the lens and
-    // a fixed shutter sample rather than the current rendering sample.
-    CameraSample sample(point2f(1 - u, 1 - v), point2f(.5f, .5f), .5f);
-    if(!(cam->GenerateRay(sample, &ray) > 0)) {
-      return false;
-    }
+    auto *lens = dynamic_cast<RealisticCamera *>(cam);
+    if (!lens || !lens->GeneratePickRay(point2f(1-u,1-v), .5, &ray)) return false;
   } else {
     ray = cam->get_ray(u, v, point3f(0), .5f);
   }
@@ -405,6 +403,61 @@ bool PreviewDisplay::PollNavigation() {
 #endif
 }
 
+void PreviewDisplay::ResetPreviewFilm() {
+  ResetPreviewExposure();
+  if (ghosts) ghosts->Reset();
+}
+
+void PreviewDisplay::UpdateGhosts(bool finish) {
+  if (!ghosts) return;
+  using Update = GhostPass::Update;
+  const bool open_preview = (deferred_render && !render_requested) || (interactive && timeline);
+  const auto update = finish ? Update::Finish : open_preview ? Update::Refine : Update::Budgeted;
+  ghosts->Preview(cam, ghost_preview, update);
+}
+
+void PreviewDisplay::ToggleGhosts() {
+  if (!ghosts || !ghosts->Toggle(cam)) {
+    Rprintf("This camera has no active lens ghosts. Configure camera_lens(ghosts = TRUE) first.\n");
+    return;
+  }
+  Rprintf("Lens ghosts %s\n", ghosts->Enabled() ? "ON" : "OFF");
+}
+
+void PreviewDisplay::ToggleDenoising() {
+#ifdef HAS_OIDN
+  if (denoiser && oidn_albedo_output && oidn_normal_output) {
+    denoise = !denoise;
+    // Drop the cached output. The view and its sampled guides are unchanged.
+    has_denoised_preview = false;
+    denoised_preview_sample_count = 0;
+    Rprintf("Scene denoising %s\n", denoise ? "ON" : "OFF");
+    return;
+  }
+#endif
+  Rprintf("Scene denoising is unavailable. This preview requires Open Image Denoise.\n");
+}
+
+bool PreviewDisplay::HasGhostPreview() const {
+  return ghosts && ghosts->Enabled() && !ghost_preview.data.empty();
+}
+
+RayMatrix& PreviewDisplay::PreviewColor(adaptive_sampler& film) const {
+#ifdef HAS_OIDN
+  if (denoise && HasDenoisedPreview()) return film.draw_rgb_output;
+#endif
+  return film.rgb;
+}
+
+Float PreviewDisplay::PreviewChannel(const RayMatrix &rgb, unsigned int x, unsigned int y,
+                                     unsigned int c, Float count) const {
+  // Only the primary film is a sum over camera samples. Compose after
+  // denoising and before the preview's exposure and display transform.
+  Float value = rgb.value(x, y, c);
+  if (!HasGhostPreview()) return ApplyPreviewExposure(value, count);
+  return ApplyPreviewExposure(value / count + ghost_preview.value(x, y, c), 1);
+}
+
 void PreviewDisplay::CalibratePreviewExposure(adaptive_sampler& adaptive_pixel_sampler,
                                               RayMatrix& rgb,
                                               size_t ns) {
@@ -421,9 +474,12 @@ void PreviewDisplay::CalibratePreviewExposure(adaptive_sampler& adaptive_pixel_s
       if(finalized[x + rgb.rows() * y]) {
         sample_count = interactive ? 1.f : 4.f;
       }
-      Float r = std::fmax((Float)0, rgb(x, y, 0) / sample_count);
-      Float g = std::fmax((Float)0, rgb(x, y, 1) / sample_count);
-      Float b = std::fmax((Float)0, rgb(x, y, 2) / sample_count);
+      Float r = std::fmax((Float)0, rgb(x, y, 0) / sample_count +
+                          (HasGhostPreview() ? ghost_preview.value(x, y, 0) : 0.f));
+      Float g = std::fmax((Float)0, rgb(x, y, 1) / sample_count +
+                          (HasGhostPreview() ? ghost_preview.value(x, y, 1) : 0.f));
+      Float b = std::fmax((Float)0, rgb(x, y, 2) / sample_count +
+                          (HasGhostPreview() ? ghost_preview.value(x, y, 2) : 0.f));
       Float l = 0.2126f * r + 0.7152f * g + 0.0722f * b;
       if(std::isfinite(l)) {
         luminance.push_back(l);
@@ -1833,7 +1889,7 @@ void PreviewDisplay::DrawImage(adaptive_sampler& adaptive_pixel_sampler,
     ns = 0;
     adaptive_pixel_sampler.reset();
     adaptive_pixel_sampler_small.reset();
-    ResetPreviewExposure();
+    ResetPreviewFilm();
 #ifdef HAS_OIDN
     InvalidateOidnAux();
 #endif
@@ -1844,28 +1900,18 @@ void PreviewDisplay::DrawImage(adaptive_sampler& adaptive_pixel_sampler,
   if(PollCloseEvent()) {
     return;
   }
+  if (preview) {
+    const bool final_sample = (!deferred_render || render_requested) &&
+                              !(interactive && timeline) &&
+                              adaptive_pixel_sampler.max_s >= adaptive_pixel_sampler.ns;
+    UpdateGhosts(final_sample);
+  }
   if (timeline) timeline->Display(timeline->Published().revision);
   Rcpp::List camera_before_input;
   if (timeline && timeline_camera) camera_before_input = CreateCurrentKeyframe(0);
 #ifdef RAY_HAS_X11
   if (d) {
-#ifdef HAS_OIDN
-    bool use_denoised_preview = denoise &&
-      denoiser != nullptr &&
-      denoiser->Ready();
-    if(use_denoised_preview && !write_fast_output) {
-      if(PollCloseEvent()) {
-        return;
-      }
-      denoiser->Execute();
-      if(!denoiser->ReportError()) {
-        MarkDenoisedPreviewReady(ns + 1);
-      }
-    }
-    RayMatrix& rgb = use_denoised_preview ? adaptive_pixel_sampler.draw_rgb_output : adaptive_pixel_sampler.rgb;
-#else
-    RayMatrix &rgb  = adaptive_pixel_sampler.rgb;
-#endif
+    RayMatrix& rgb = PreviewColor(adaptive_pixel_sampler);
     CalibratePreviewExposure(adaptive_pixel_sampler, rgb, ns);
     std::vector<bool>& finalized = adaptive_pixel_sampler.finalized;
     std::vector<bool>& just_finalized = adaptive_pixel_sampler.just_finalized;
@@ -1883,15 +1929,15 @@ void PreviewDisplay::DrawImage(adaptive_sampler& adaptive_pixel_sampler,
             b_col = 0;
           } else {
             Float sample_count = interactive ? 1.f : 4.f;
-            r_col = ApplyPreviewExposure(rgb((width - 1 - i/4),height-1-j,0), sample_count);
-            g_col = ApplyPreviewExposure(rgb((width - 1 - i/4),height-1-j,1), sample_count);
-            b_col = ApplyPreviewExposure(rgb((width - 1 - i/4),height-1-j,2), sample_count);
+            r_col = PreviewChannel(rgb, width - 1 - i/4, height-1-j, 0, sample_count);
+            g_col = PreviewChannel(rgb, width - 1 - i/4, height-1-j, 1, sample_count);
+            b_col = PreviewChannel(rgb, width - 1 - i/4, height-1-j, 2, sample_count);
           }
         } else {
           samples = ns+1;
-          r_col = ApplyPreviewExposure(rgb((width - 1 - i/4),height-1-j,0), samples);
-          g_col = ApplyPreviewExposure(rgb((width - 1 - i/4),height-1-j,1), samples);
-          b_col = ApplyPreviewExposure(rgb((width - 1 - i/4),height-1-j,2), samples);
+          r_col = PreviewChannel(rgb, width - 1 - i/4, height-1-j, 0, samples);
+          g_col = PreviewChannel(rgb, width - 1 - i/4, height-1-j, 1, samples);
+          b_col = PreviewChannel(rgb, width - 1 - i/4, height-1-j, 2, samples);
         }
 
         data[i + 4*width*j]   = (unsigned char)(255*clamp(b_col,0,1));
@@ -1988,6 +2034,8 @@ void PreviewDisplay::DrawImage(adaptive_sampler& adaptive_pixel_sampler,
     KeyCode DeleteKeyframe_key = XKeysymToKeycode(d, XK_slash);
     KeyCode MotionPreview_key = XKeysymToKeycode(d,XStringToKeysym("m"));
     KeyCode CameraMotionBlur_key = XKeysymToKeycode(d,XStringToKeysym("b"));
+    KeyCode Ghosts_key = XKeysymToKeycode(d, XK_g);
+    KeyCode Denoise_key = XKeysymToKeycode(d, XK_n);
     KeyCode Haze_key = XKeysymToKeycode(d,XStringToKeysym("h"));
     KeyCode Altitude_key = XKeysymToKeycode(d,XStringToKeysym("y"));
     
@@ -2001,6 +2049,8 @@ void PreviewDisplay::DrawImage(adaptive_sampler& adaptive_pixel_sampler,
     while (XPending(d)) {
       XNextEvent(d, &e);
       if(e.type == FocusOut) {
+        ghost_key_down = false;
+        denoise_key_down = false;
         ResetNavigationInput();
         TimelineFocusLost();
         if (timeline) XUngrabPointer(d, CurrentTime);
@@ -2016,7 +2066,7 @@ void PreviewDisplay::DrawImage(adaptive_sampler& adaptive_pixel_sampler,
         }
       } else if(e.type == KeyRelease) {
         KeySym key = XLookupKeysym(&e.xkey, 0);
-        if(key > 0 && key < 128 && std::strchr("wasdqz", static_cast<char>(key))) {
+        if(key > 0 && key < 128 && std::strchr("wasdqzgn", static_cast<char>(key))) {
           // Servers without detectable repeat synthesize release/press pairs
           // with identical timestamps. They do not end the physical hold.
           if(XPending(d)) {
@@ -2028,7 +2078,9 @@ void PreviewDisplay::DrawImage(adaptive_sampler& adaptive_pixel_sampler,
               continue;
             }
           }
-          ReleaseNavigationKey(static_cast<char>(key));
+          if (key == XK_g) ghost_key_down = false;
+          else if (key == XK_n) denoise_key_down = false;
+          else ReleaseNavigationKey(static_cast<char>(key));
         }
       } else if (e.type == KeyPress) {
         if(!PreviewDisplayHasKeyboardFocus(d, this->w)) {
@@ -2050,6 +2102,16 @@ void PreviewDisplay::DrawImage(adaptive_sampler& adaptive_pixel_sampler,
         if (e.xkey.keycode == esc ) {
           terminate = true;
           break;
+        }
+        if (interactive && e.xkey.keycode == Ghosts_key) {
+          if (!ghost_key_down) ToggleGhosts();
+          ghost_key_down = true;
+          continue;
+        }
+        if (interactive && e.xkey.keycode == Denoise_key) {
+          if (!denoise_key_down) ToggleDenoising();
+          denoise_key_down = true;
+          continue;
         }
         if (e.xkey.keycode == CameraMotionBlur_key ) {
           ToggleCameraMotionBlur();
@@ -2224,7 +2286,7 @@ void PreviewDisplay::DrawImage(adaptive_sampler& adaptive_pixel_sampler,
               ns = 0;
               adaptive_pixel_sampler.reset();
               adaptive_pixel_sampler_small.reset();
-              ResetPreviewExposure();
+              ResetPreviewFilm();
 #ifdef HAS_OIDN
               InvalidateOidnAux();
 #endif
@@ -2235,7 +2297,8 @@ void PreviewDisplay::DrawImage(adaptive_sampler& adaptive_pixel_sampler,
           }
           while(XPending(d)) {
             XNextEvent(d, &e);
-            if (e.type != KeyPress) {
+            // Handle toggle presses and releases together in the outer loop.
+            if (e.type != KeyPress || e.xkey.keycode == Ghosts_key || e.xkey.keycode == Denoise_key) {
               XPutBackEvent(d, &e);
               break;
             }
@@ -2418,7 +2481,7 @@ void PreviewDisplay::DrawImage(adaptive_sampler& adaptive_pixel_sampler,
                 ns = 0;
                 adaptive_pixel_sampler.reset();
                 adaptive_pixel_sampler_small.reset();
-                ResetPreviewExposure();
+                ResetPreviewFilm();
 #ifdef HAS_OIDN
                 InvalidateOidnAux();
 #endif
@@ -2458,7 +2521,7 @@ void PreviewDisplay::DrawImage(adaptive_sampler& adaptive_pixel_sampler,
           ns = 0;
           adaptive_pixel_sampler.reset();
           adaptive_pixel_sampler_small.reset();
-          ResetPreviewExposure();
+          ResetPreviewFilm();
 #ifdef HAS_OIDN
           InvalidateOidnAux();
 #endif
@@ -2490,23 +2553,7 @@ void PreviewDisplay::DrawImage(adaptive_sampler& adaptive_pixel_sampler,
     pb_w = &pb;
     progress_w = progress;
     interactive_w = interactive;
-#ifdef HAS_OIDN
-    bool use_denoised_preview = denoise &&
-      denoiser != nullptr &&
-      denoiser->Ready();
-    if(use_denoised_preview && !write_fast_output) {
-      if(PollCloseEvent()) {
-        return;
-      }
-      denoiser->Execute();
-      if(!denoiser->ReportError()) {
-        MarkDenoisedPreviewReady(ns + 1);
-      }
-    }
-    RayMatrix& rgb_s = use_denoised_preview ? adaptive_pixel_sampler.draw_rgb_output : adaptive_pixel_sampler.rgb;
-#else
-    RayMatrix &rgb_s  = adaptive_pixel_sampler.rgb;
-#endif
+    RayMatrix& rgb_s = PreviewColor(adaptive_pixel_sampler);
     CalibratePreviewExposure(adaptive_pixel_sampler, rgb_s, ns);
     EnvWorldToObject_w = EnvWorldToObject;
     EnvObjectToWorld_w = EnvObjectToWorld;
@@ -2534,15 +2581,15 @@ void PreviewDisplay::DrawImage(adaptive_sampler& adaptive_pixel_sampler,
             b_col = 0.f;
           } else {
             Float sample_count = interactive ? 1.f : 4.f;
-            r_col = ApplyPreviewExposure(rgb_s((width - 1 - i/3),height-1-j,0), sample_count);
-            g_col = ApplyPreviewExposure(rgb_s((width - 1 - i/3),height-1-j,1), sample_count);
-            b_col = ApplyPreviewExposure(rgb_s((width - 1 - i/3),height-1-j,2), sample_count);
+            r_col = PreviewChannel(rgb_s, width - 1 - i/3, height-1-j, 0, sample_count);
+            g_col = PreviewChannel(rgb_s, width - 1 - i/3, height-1-j, 1, sample_count);
+            b_col = PreviewChannel(rgb_s, width - 1 - i/3, height-1-j, 2, sample_count);
           }
         } else {
           samples = (Float)ns+1.f;
-          r_col = ApplyPreviewExposure(rgb_s((width - 1 - i/3),height-1-j,0), samples);
-          g_col = ApplyPreviewExposure(rgb_s((width - 1 - i/3),height-1-j,1), samples);
-          b_col = ApplyPreviewExposure(rgb_s((width - 1 - i/3),height-1-j,2), samples);
+          r_col = PreviewChannel(rgb_s, width - 1 - i/3, height-1-j, 0, samples);
+          g_col = PreviewChannel(rgb_s, width - 1 - i/3, height-1-j, 1, samples);
+          b_col = PreviewChannel(rgb_s, width - 1 - i/3, height-1-j, 2, samples);
         }
         rgb[i+3*width*j]   = clamp(r_col,0.f,1.f);
         rgb[i+3*width*j+1] = clamp(g_col,0.f,1.f);
@@ -2902,8 +2949,11 @@ void PreviewDisplay::CaptureVolumeSnapshot(adaptive_sampler& sampler, RayMatrix&
     Float count=final ? 1 : std::max(size_t(1),samples);
     Float alpha=clamp(final ? sampler.a(sx,sy,0) : 1-sampler.a(sx,sy,0)/count,0.f,1.f);
     snapshot_alpha[pixel]=alpha;
-    for(int channel=0;channel<3;++channel)
-      rgb[3*pixel+channel]=alpha>0 ? ApplyPreviewExposure(color(sx,sy,channel)/alpha,count) : 0;
+    for(int channel=0;channel<3;++channel) {
+      Float value = alpha > 0 ? color(sx,sy,channel) / alpha : 0;
+      rgb[3*pixel+channel] = !HasGhostPreview() ? ApplyPreviewExposure(value, count) :
+        ApplyPreviewExposure(value / count + ghost_preview.value(sx,sy,channel), 1);
+    }
   }
   CompositeTextOverlaysToFloatBuffer(rgb,world,rng,&snapshot_alpha);
   CompositeLineOverlaysToFloatBuffer(rgb,world,rng,&snapshot_alpha);
@@ -3155,7 +3205,7 @@ static void ResetWindowsPreviewRenderState(bool update_camera_motion_range = tru
       aps_small->reset();
     }
     if(preview_display_w != nullptr) {
-      preview_display_w->ResetPreviewExposure();
+      preview_display_w->ResetPreviewFilm();
 #ifdef HAS_OIDN
       preview_display_w->InvalidateOidnAux();
 #endif
@@ -3214,6 +3264,13 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) 
         if(wParam == VK_NEXT) { action(TimelineCommand::Slower); return 0; }
         if(control && wParam == VK_LEFT) { action(TimelineCommand::StepBack); return 0; }
         if(control && wParam == VK_RIGHT) { action(TimelineCommand::StepForward); return 0; }
+      }
+      if(interactive_w && preview_display_w && (wParam == VK_KEY_G || wParam == VK_KEY_N)) {
+        if((lParam & (LPARAM(1) << 30)) == 0) {
+          if(wParam == VK_KEY_G) preview_display_w->ToggleGhosts();
+          else preview_display_w->ToggleDenoising();
+        }
+        return 0;
       }
       if(interactive_w && preview_display_w != nullptr &&
          (wParam == VK_KEY_H || wParam == VK_KEY_Y)) {
@@ -3548,6 +3605,46 @@ std::unique_ptr<PreviewDisplay> MakeTestPreviewDisplay(RayCamera& cam,
 }
 }
 
+context("Interactive scene denoising") {
+  test_that("switching denoising preserves raw samples and clears the cached preview") {
+    Transform identity;
+    camera cam(point3f(0, 0, -10), point3f(0), vec3f(0, 1, 0),
+               60.f, 1.f, 0.f, 5.f, 0.f, 1.f, 1.f);
+    auto display = MakeTestPreviewDisplay(cam, identity);
+    RayMatrix raw(4,4,3), secondary(4,4,3), alpha(4,4,1), filtered(4,4,3);
+    RayMatrix normals(4,4,3), albedo(4,4,3);
+    adaptive_sampler film(1, 4, 4, 32, 0, 0, 1, raw, secondary, normals, albedo,
+                          alpha, filtered, false);
+    film.max_s = 7;
+    raw(0,0,0) = 3.f;
+    expect_true(&display->PreviewColor(film) == &raw);
+#ifdef HAS_OIDN
+    RayOidnDenoiser filter;
+    display->SetDenoiser(&filter, &albedo, &normals, false);
+    display->ToggleDenoising();
+    expect_true(display->denoise);
+    expect_true(&display->PreviewColor(film) == &raw);
+    display->MarkOidnAuxClean(false);
+    display->MarkDenoisedPreviewReady(7);
+    expect_true(&display->PreviewColor(film) == &filtered);
+    display->ToggleDenoising();
+    expect_false(display->denoise);
+    expect_false(display->HasDenoisedPreview());
+    expect_true(display->DenoisedPreviewSampleCount() == 0);
+    expect_false(display->oidn_aux_dirty);
+    display->write_fast_output = true;
+    display->ToggleDenoising();
+    expect_true(display->denoise);
+    expect_false(display->HasDenoisedPreview());
+#else
+    display->ToggleDenoising();
+#endif
+    expect_true(&display->PreviewColor(film) == &raw);
+    expect_true(film.max_s == 7);
+    expect_true(raw(0,0,0) == 3.f);
+  }
+}
+
 context("Preview camera projection switching") {
   test_that("FOV crosses zero in either direction from either initial projection") {
     for (bool start_orthographic : {false, true}) {
@@ -3726,7 +3823,7 @@ context("Preview atmosphere controls") {
     reference.SetScenePose(point3f(0,0,-10),point3f(0),vec3f(0,1,0));
     reference.SetShutterInterval(clock->ray_anchor,clock->ray_anchor);
     Ray pick_ray;
-    reference.GenerateRay(CameraSample(point2f(.5,.5),point2f(.5,.5),0),&pick_ray);
+    expect_true(reference.GeneratePickRay(point2f(.5,.5), 0, &pick_ray));
     auto expected_pick=PickRay(pick_ray,&world,nullptr);
     expect_true(bool(expected_pick));
     expect_true(display->PickCameraTarget(.5,.5,false,&world));
@@ -4035,6 +4132,128 @@ context("Preview atmosphere controls") {
 }
 
 context("Preview picking and orbit targets") {
+  test_that("picking through the anamorphic Petzval focuses both meridians at the hit") {
+    Transform identity;
+    hitable_list world;
+    auto mat = std::make_shared<diffuse_material>(std::make_shared<constant_texture>(point3f(1)));
+    world.add(std::make_shared<sphere>(1, mat, nullptr, nullptr, &identity, &identity, false));
+    const point3f origin(0,0,-4), target(0);
+    const vec3f up(0,1,0);
+    Transform pose = Inverse(LookAt(origin, target, up));
+    AnimatedTransform transform(&pose, 0, &pose, 1);
+    std::vector<Float> glass = {
+       44.965, 4.930, 1.517, 26.5, -35.190, 1.275, 1.575, 26.5,
+      370.770,19.805, 1.000, 26.5,   0.000,19.805, 0.000, 19.7,
+       89.080, 1.870, 1.575, 25.0,  31.280,  .595, 1.000, 25.0,
+       38.675, 3.060, 1.517, 25.0,-127.075,49.790, 1.000, 25.0
+    };
+    RealisticCamera reference(transform, 0, 1, 19.7, 715, 500, 10, false, glass,
+                              .055, 1, 1, up, pose, target, nullptr, false);
+    auto profile = PolynomialLens::Fit(reference);
+    // Measure the actual center-ray bundle at the selected subject plane.
+    // A pixel in the demo spans about 0.8 mrad. The old fixed converter
+    // missed by over 2 mrad at 3 m, even with the correct distance stored.
+    auto spread = [](RealisticCamera &cam) {
+      double sum = 0, square = 0;
+      vec3f forward = unit_vector(cam.get_w());
+      point3f subject = cam.get_origin() + cam.get_focal_distance() * forward;
+      for (int i = 0; i < 48; ++i) for (int j = 0; j < 48; ++j) {
+        Ray ray;
+        CameraSample sample(point2f(.5,.5), point2f((i+.5)/48,(j+.5)/48), .5);
+        Float w = cam.GenerateRay(sample, &ray);
+        if (!(w > 0)) continue;
+        Float t = dot(subject - ray.o, forward) / dot(ray.d, forward);
+        square += w * (ray(t) - subject).squared_length();
+        sum += w;
+      }
+      return std::sqrt(square / sum) / cam.get_focal_distance();
+    };
+    for (int axis : {1,2}) {
+      auto lens = std::make_shared<PolynomialLens>(profile);
+      lens->stack.push_back({{}, {}, axis, 1.5f});
+      RealisticCamera cam(transform, 0, 1, 19.7, 715, 500, 6, false, glass,
+                          .05986, 1, 1, up, pose, target, lens);
+      auto display = MakeTestPreviewDisplay(cam, identity);
+      expect_true(display->PickCameraTarget(.46, .56, false, &world));
+      expect_true(cam.get_focal_distance() == 6);
+      cam.reset();
+      expect_true(display->PickCameraTarget(.46, .56, true, &world));
+      expect_true(cam.get_lookat().length() == Approx(1));
+      expect_true(cam.get_focal_distance() == Approx((cam.get_lookat() - origin).length()));
+      expect_true(spread(cam) < .0003);
+      cam.update_aperture_absolute(10);
+      expect_true(spread(cam) < .00007);
+      auto near = cam.WithSceneOptics(19.7, 1.5);
+      expect_true(spread(*near) < .0003);
+      expect_true(spread(cam) < .00007);
+      cam.reset();
+      expect_true(cam.get_aperture() == Approx(19.7));
+      expect_true(cam.get_focal_distance() == 6);
+      expect_true(spread(cam) < .0003);
+    }
+    auto masked = std::make_shared<PolynomialLens>(profile);
+    masked->iris.model.fullRadius = .00985f;
+    masked->iris.model.obstruction = .4f;
+    RealisticCamera cam(transform, 0, 1, 19.7, 715, 500, 6, false, glass,
+                        .05986, 1, 1, up, pose, target, masked);
+    Ray a, b;
+    expect_true(cam.GenerateRay(CameraSample(point2f(.5,.5),point2f(.5,.5),.5), &a) == 0);
+    expect_true(cam.GeneratePickRay(point2f(.5,.5), .5, &a));
+    expect_true(cam.GeneratePickRay(point2f(.5,.5), .5, &b));
+    expect_true((a.o-b.o).length() == 0);
+    expect_true((a.d-b.d).length() == 0);
+    auto display = MakeTestPreviewDisplay(cam, identity);
+    expect_true(display->PickCameraTarget(.5, .5, true, &world));
+    expect_true(spread(cam) < .0003);
+  }
+
+  test_that("a glass pick minimizes the finite point spot at the selected distance") {
+    Transform identity;
+    hitable_list world;
+    auto mat = std::make_shared<diffuse_material>(std::make_shared<constant_texture>(point3f(1)));
+    world.add(std::make_shared<sphere>(1, mat, nullptr, nullptr, &identity, &identity, false));
+    const point3f origin(0,0,-4), target(0);
+    const vec3f up(0,1,0);
+    Transform pose = Inverse(LookAt(origin, target, up));
+    AnimatedTransform transform(&pose, 0, &pose, 1);
+    // Independent double-precision forward sweeps at 3 m, with a 155,000
+    // sample disk. Check the actual film position and converter motion.
+    // The wider tolerances with the converter account for the uncertainty
+    // of the minimum when different surfaces clip the entrance pupil.
+    auto check = [&](std::vector<Float> glass, Float diameter, Float diagonal,
+                     double bareRear, double coupledRear, double travel) {
+      RealisticCamera reference(transform, 0, 1, diameter, 715, 500, 10, false, glass,
+                                diagonal, 1, 1, up, pose, target, nullptr, false);
+      auto profile = PolynomialLens::Fit(reference);
+      for (int axis : {0,1,2}) {
+        auto lens = std::make_shared<PolynomialLens>(profile);
+        if (axis) lens->stack.push_back({{}, {}, axis, 1.5f});
+        RealisticCamera cam(transform, 0, 1, diameter, 715, 500, 10, false, glass,
+                            diagonal, 1, 1, up, pose, target, lens);
+        auto display = MakeTestPreviewDisplay(cam, identity);
+        expect_true(display->PickCameraTarget(.5, .5, true, &world));
+        expect_true((cam.get_lookat() - point3f(0,0,-1)).length() < 1.e-5);
+        expect_true(cam.get_focal_distance() == Approx(3));
+        expect_true(cam.get_aperture() == diameter);
+        WFCamera wf;
+        std::vector<WFVector> data;
+        ExportWavefrontCamera(cam, wf, data);
+        double rear = 1000 * wf.lens.w;
+        if (axis) {
+          expect_true(std::abs(rear - coupledRear) < .15);
+          expect_true(std::abs(data[wf.elements + wf.pupils + 6 + 3].z - travel) < .09);
+        } else {
+          expect_true(std::abs(rear - bareRear) < .03);
+        }
+      }
+    };
+    check({0,13.307754,0,28.571429, -110.556728,5.630204,1.5168,45.041630,
+           -35.828569,101.735134,1,45.041630}, 28.571429, .055, 91.86, 91.80, -1.76);
+    check({54.6275,12.52,1.529,47.5, -86.365,3.755,1.599,44.5, 271.7625,2.8175,1,41.5,
+           0,67.4125,0,40.5, -32.13,3.755,1.613,31.5, 49.5325,12.52,1.603,33.5,
+           -50.945,0,1,37}, 40.5, .022, 129.56, 130.69, -2.53);
+  }
+
   test_that("background clicks turn the camera and retain focus and orbit radius") {
     Transform identity;
     auto texture = std::make_shared<constant_texture>(point3f(1));

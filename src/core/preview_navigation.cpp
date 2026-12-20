@@ -50,6 +50,10 @@ void PreviewNavigation::Initialize(RayCamera& cam, hitable* world, const VolumeS
 
 void PreviewNavigation::Reset(RayCamera& cam) {
   distance = initial_distance;
+  if (auto physical = dynamic_cast<RealisticCamera*>(&cam)) {
+    physical->SetOrbitDistance(distance);
+    return;
+  }
   Float focal = cam.get_focal_distance();
   cam.update_lookat(cam.get_origin() + unit_vector(cam.get_w()) * distance);
   cam.update_focal_absolute(focal);
@@ -87,13 +91,16 @@ bool PreviewNavigation::Move(RayCamera& cam, Float horizontal, Float vertical, F
       vec3f up = cam.get_up();
       up = up.length() > 0 ? unit_vector(up) : vec3f(0,1,0);
       Float step = 30 * dt / std::max(Float(1), std::sqrt(horizontal*horizontal + vertical*vertical));
-      Float yaw = step * horizontal * (cam.get_camera_flip_x() ? -1 : 1);
+      // Physical film reverses the horizontal axis relative to a pinhole.
+      // Use the displayed axis (including camera_flip_x) to choose the yaw
+      // direction, but keep pitch independent of horizontal reflections.
+      const vec3f pitch_axis = cross(cam.get_v(), cam.get_w());
+      const Float yaw_sign = dot(pitch_axis, cam.get_navigation_u()) < 0 ? -1 : 1;
+      Float yaw = step * horizontal * yaw_sign;
       Transform yaw_rotation = Rotate(yaw, up);
       if (horizontal != 0) offset = yaw_rotation(offset);
-      // Pitch around the yawed right axis; normalize diagonal input just as
-      // for panning, and retain the displayed handedness for horizontal input.
       if (vertical != 0)
-        offset = Rotate(step * vertical, yaw_rotation(cam.get_u()))(offset);
+        offset = Rotate(step * vertical, yaw_rotation(pitch_axis))(offset);
     }
     // Exponential dolly moves a fraction of the remaining radius and cannot
     // cross the pivot. Integrating several short intervals equals one long one.
@@ -124,6 +131,7 @@ bool PreviewNavigation::Move(RayCamera& cam, Float horizontal, Float vertical, F
 }
 
 #ifdef NOT_CRAN
+#include "polynomial_lens.h"
 #include "../hitables/sphere.h"
 #include "../hitables/hitablelist.h"
 #include "../hitables/infinite_area_light.h"
@@ -131,6 +139,49 @@ bool PreviewNavigation::Move(RayCamera& cam, Float horizontal, Float vertical, F
 #include <testthat.h>
 
 context("Preview navigation") {
+  test_that("polynomial camera orbit and free flight follow the displayed film axes") {
+    const point3f origin(.1, 1.52, 3), target(.1, 1.41, 0);
+    const vec3f up(0, 1, 0);
+    Transform pose = Inverse(LookAt(origin, target, up));
+    AnimatedTransform transform(&pose, 0, &pose, 1);
+    // The 85 mm Petzval from the interactive portrait.
+    std::vector<Float> glass = {
+       44.965, 4.930, 1.517, 26.5, -35.190, 1.275, 1.575, 26.5,
+      370.770,19.805, 1.000, 26.5,   0.000,19.805, 0.000, 19.7,
+       89.080, 1.870, 1.575, 25.0,  31.280,  .595, 1.000, 25.0,
+       38.675, 3.060, 1.517, 25.0,-127.075,49.790, 1.000, 25.0
+    };
+    RealisticCamera reference(transform, 0, 1, 19.7, 715, 500, 2.95, false, glass,
+                              .055, 1, 1, up, pose, target, nullptr, false);
+    auto lens = std::make_shared<PolynomialLens>(PolynomialLens::Fit(reference));
+    LensMount adapter;
+    adapter.axis = 2;
+    lens->stack.push_back(adapter);
+    RealisticCamera cam(transform, 0, 1, 19.7, 715, 500, 2.95, false, glass,
+                        .055, 1, 1, up, pose, target, lens);
+    for (bool flip : {false, true}) {
+      cam.set_camera_flip_x(flip);
+      // The displayed raster and physical camera each reverse the sampler's
+      // coordinates. Increasing film x goes right and increasing y goes down.
+      auto filmPoint = [&](Float x, Float y) {
+        Ray ray;
+        Float weight = cam.GenerateRay(CameraSample(point2f(x, y), point2f(.5, .5), .5), &ray);
+        expect_true(weight > 0);
+        return ray.origin() + 3 * ray.direction();
+      };
+      for (bool orbit : {true, false}) {
+        for (auto key : {point2f(-1,0), point2f(1,0), point2f(0,1), point2f(0,-1)}) {
+          cam.reset();
+          PreviewNavigation nav;
+          nav.SetDistance((origin - target).length());
+          vec3f direction = filmPoint(.5 + .02 * key[0], .5 - .02 * key[1]) - filmPoint(.5, .5);
+          nav.Move(cam, key[0], key[1], 0, false, orbit, 1, 1.0/60);
+          expect_true(dot(cam.get_origin() - origin, direction) > 0);
+          if (orbit) expect_true((cam.get_lookat() - target).length() < 1e-5);
+        }
+      }
+    }
+  }
   test_that("visible geometry sets navigation depth without changing the image or lens") {
     Transform identity;
     auto material = std::make_shared<diffuse_material>(std::make_shared<constant_texture>(point3f(.5)));

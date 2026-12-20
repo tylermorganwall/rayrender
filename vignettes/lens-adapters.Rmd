@@ -16,6 +16,19 @@ body {max-width: 1050px;}
 .optics-pair {margin: 1rem 0 1.6rem;}
 .optics-views {display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 0.75rem; align-items: center;}
 .optics-views img {display: block; width: 100%; height: auto; margin: 0;}
+.ray-section {margin: .7rem 0 .5rem;}
+.ray-section p {margin: .55rem 0 .85rem;}
+.ray-section img {display: block; width: 100%; height: auto;}
+.ray-section summary {cursor: pointer; color: #20584f; font-weight: 600; margin: .45rem 0;}
+.optics-pair:has(.ray-section) {margin-top: 2rem;}
+.optics-pair:has(.ray-section) figcaption {font-size: 1.03em; font-weight: 600; color: #20584f; margin-bottom: .65rem;}
+#mounted-ghost-view label {display: inline-flex; align-items: center; gap: .35rem; flex-wrap: wrap; max-width: 100%; margin: .35rem 0;}
+#rendering-cost table {width: 100%; font-variant-numeric: tabular-nums;}
+#rendering-cost th {color: #20584f;}
+.ray-section .ray-view {overflow-x: auto; background: #f7f7f1;}
+.ray-section .ray-view img {min-width: 735px;}
+.ray-section .ray-view:focus-visible {outline: 2px solid #21675b;}
+#mounted-ghost-view select {max-width: 100%;}
 .optics-pair figcaption {font-size: .95em; line-height: 1.45; margin-top: .4rem;}
 img {box-sizing: border-box; max-width: 100%; height: auto;}
 div.figure img, figure img {margin: 0;}
@@ -28,6 +41,34 @@ pre {overflow-x: auto;}
 @media (max-width: 620px) {
   .optics-views {grid-template-columns: minmax(0,1fr); gap: .3rem;}
   table {width: 100%; table-layout: fixed; overflow-wrap: anywhere;}
+  #rendering-cost table:has(th:nth-child(5)) {display: block;}
+  #rendering-cost table:has(th:nth-child(5)) :is(thead,tbody) {display: block;}
+  #rendering-cost table:has(th:nth-child(5)) tr {display: grid; grid-template-columns: .9fr .9fr 1.3fr 1.15fr; font-size: 13px;}
+  #rendering-cost table:has(th:nth-child(5)) :is(td,th) {padding: .3rem .15rem; text-align: center; border: none;}
+  #rendering-cost table:has(th:nth-child(5)) :is(td,th):first-child {grid-column: 1/-1; font-weight: 600; text-align: left;}
+}
+#ghost-pairs {padding: 1rem; margin: 1.25rem 0; background: #f5f6f0; border: 1px solid #dae3db; border-radius: 10px; color: #203e38; font: 15px/1.4 system-ui,sans-serif;}
+.gp-layout {display: grid; grid-template-columns: 1fr 1.12fr; gap: 1.5rem; align-items: center;}
+.gp-grid {display: grid; grid-template-columns: 1.2rem repeat(7,minmax(0,1fr)); gap: 5px; text-align: center; align-items: center; font-weight: 600;}
+.gp-key {text-align: left; padding: 0 0 .25rem 1.6rem;}
+.gp-image {background-color: black; background-image: var(--sheet); background-size: 800% 400%; background-repeat: no-repeat; width: 100%; aspect-ratio: 3/2; border-radius: 3px;}
+.gp-thumb {border: none; padding: 0; cursor: pointer;}
+.gp-thumb[aria-pressed=true] {outline: 3px solid #b75628;}
+.gp-inspect {text-align: center;}
+.gp-inspect strong,.gp-inspect span {display: block;}
+.gp-inspect strong {margin-top: .55rem; font-size: 1.08em;}
+.gp-inspect span {color: #455f56; font-size: .93em;}
+.gp-map {display: block; width: 100%; max-width: 740px; margin: .6rem auto 0; text-anchor: middle; fill: #203e38; font: 600 15px system-ui,sans-serif;}
+.gp-map path {fill: none; stroke-width: 1.5; stroke: #21675b;}
+.gp-map .gp-sensor {stroke: #b75628; display: none;}
+.gp-switch {display: flex; gap: .45rem; margin-top: 1rem; flex-wrap: wrap; justify-content: center;}
+.gp-switch button {font: inherit; font-weight: 600; color: #20584f; border: 1px solid #99b8ae; border-radius: 6px; background-color: white; padding: .45rem .8rem; cursor: pointer;}
+.gp-switch button[aria-pressed=true] {color: white; background-color: #21675b; border-color: #21675b;}
+#ghost-pairs button:hover, #ghost-pairs button:focus-visible {outline: 2px solid #c8612e; outline-offset: 1px;}
+@media (max-width: 690px) {
+  .gp-layout {grid-template-columns: 1fr; gap: .9rem;}
+  #ghost-pairs {padding: .65rem; font-size: 13px;}
+  .gp-switch button {padding: .35rem .5rem;}
 }
 </style>
 
@@ -36,10 +77,12 @@ Choose a lens with `camera_lenses_available()` or open the
 [illustrated lens catalog](#lens-catalog) for a portrait and schematic of each
 objective. Use `camera_lens()` to save a profile. Type `lens_` in R to find the
 settings constructors and `lens_adapter_` to see all ten front attachments.
+[Follow light through an attachment](#front-attachments), [compare the portraits and rays](#mounted-ghost-view)
+or [check rendering costs](#rendering-cost).
 
 # What does `camera_lens()` represent?
 
-![The primary path from film through the fitted objective and optional attachment, and a separate two-reflection path from a light to the sensor.](figures/lens-schematics/interface.svg)
+![The primary path from film through the fitted objective and optional attachment, and all 21 glass pairs for the Petzval. The highlighted pair reflects at face 6 and then face 2.](figures/lens-schematics/interface.svg)
 
 For a glass objective, the renderer chooses a **film point** and a **point on the
 rear vertex plane**. Those two points define an incoming camera ray. The saved
@@ -49,8 +92,12 @@ and where it crosses the iris. A ray outside a calibrated region or close to an
 aperture boundary goes through the surface tracer. The front attachment then
 acts on the outgoing ray. Lens spacings and ray bends in the overview are illustrative.
 
-With `ghosts = TRUE`, a separate pass starts at a scene light, reflects at two
-surfaces, and lands on the film. Its fits belong to individual reflecting pairs.
+With `ghosts = TRUE`, the renderer evaluates **every pair of reflecting
+glass interfaces** for each incoming light sample. The diagram highlights
+one of the Petzval's 21 paths. Each pair has its own transfer, and the
+renderer adds all the light that reaches the sensor. [Explore all 21
+pairs and the optional sensor reflections](#which-paths-reach-the-sensor).
+
 An analytic pupil profile uses the same camera interface and samples its defined
 opening and ray directions directly.
 
@@ -92,12 +139,41 @@ adapter_alt = c(
   window = "Circular front face and a section through two parallel faces 8 mm apart.",
   glass_prism = "Three glass entrance facets and an axial section with a flat rear face."
 )
-paired_plate = function(photo, diagram, caption, photo_alt, diagram_alt, id) {
+# Each note connects a visible ray change to a choice a photographer can make.
+section_note = c(
+  closeup = "A positive diopter covers the whole opening. Parallel rays meet in front of the film, bringing a closer subject into focus. Use it for a close portrait with soft lights behind the face.",
+  split = "A half-lens bends rays on one side of the cut. The others still meet at the original focus. Keep a foreground face and a distant figure sharp together. Hide the transition along a door frame.",
+  strip = "Only the central band adds power. In this slice the middle rays converge early and the outer rays keep going. Lay the band across a pair of eyes while the background stays legible on both sides.",
+  halo = "The hole passes the central rays unchanged. The ring bends the outer rays, leaving two separated wings in the film slice. Use small bright lights to surround a sharp core with a soft halo.",
+  cylinder = "One curved meridian brings rays together early. The perpendicular meridian keeps its focus. Rotate the powered direction to draw diagonal streaks through defocused pin lights.",
+  wide = "An ideal afocal converter expands the incoming bundle and reduces its slope. The film hit moves toward the center. Include more of a cramped interior from the same camera position.",
+  tele = "The converter narrows the incoming bundle and increases its slope. The hit moves outward. Fill the frame with a face from the same camera position, keeping the perspective fixed.",
+  horizontal = "Two cylindrical elements bend the horizontal bundle. Its raw film hit moves inward along x. Use the wider horizontal field for a two-person shot with oval background lights.",
+  vertical = "Rotating the same glass puts the power along y. The raw film hit moves inward vertically. Use the extra height for a launch or a tall skyline, with vertical flare from bright lights when ghosts are enabled.",
+  biprism = "Two ideal wedges steer opposite halves of the pupil in opposite directions. Each sector makes one copy. Give a profile a second silhouette without moving the actor.",
+  triprism = "Three wedges turn one point into a triangle of film hits. Rotate the facets to position two echoes around a singer or dancer.",
+  five = "Five sectors send light to five positions around the original hit. Use isolated highlights or a small silhouette to keep the kaleidoscope pattern distinct.",
+  singlet = "A curved entrance face and a flat back bring the bundle to an earlier focus. Use the closer focus for detail shots and let bright practical lights reflect between the added glass and the objective.",
+  window = "The two parallel faces slide an oblique ray sideways and restore its slope. The film hits almost coincide. Add a protective window for reflections around streetlights with very little change in framing.",
+  glass_prism = "The ray bends at a tilted entrance facet and again at the flat back. Use the three repeated images for a concert shot where the prism itself also catches reflections."
+)
+paired_plate = function(
+  photo,
+  diagram,
+  caption,
+  photo_alt,
+  diagram_alt,
+  id,
+  section = NULL
+) {
   figure = xml2::xml_new_root(
     "figure",
     class = "optics-pair",
     `data-optic` = id
   )
+  if (!is.null(section)) {
+    xml2::xml_add_child(figure, "figcaption", caption)
+  }
   views = xml2::xml_add_child(figure, "div", class = "optics-views")
   xml2::xml_add_child(
     views,
@@ -111,7 +187,51 @@ paired_plate = function(photo, diagram, caption, photo_alt, diagram_alt, id) {
     src = knitr::image_uri(diagram),
     alt = diagram_alt
   )
-  xml2::xml_add_child(figure, "figcaption", caption)
+  if (!is.null(section)) {
+    panel = xml2::xml_add_child(
+      figure,
+      "div",
+      class = "ray-section",
+      `data-section` = id
+    )
+    add_section = function(parent, suffix, description) {
+      view = xml2::xml_add_child(parent, "div", class = "ray-view")
+      path = file.path(
+        "figures/lens-schematics",
+        paste0("section-", id, suffix, ".png")
+      )
+      xml2::xml_add_child(
+        view,
+        "img",
+        src = knitr::image_uri(path),
+        alt = description
+      )
+    }
+    add_section(panel, "", paste("Side view and raw film hits.", section))
+    if (id %in% c("cylinder", "horizontal", "vertical")) {
+      other = switch(
+        id,
+        cylinder = "135°",
+        horizontal = "vertical",
+        vertical = "horizontal"
+      )
+      detail = xml2::xml_add_child(panel, "details")
+      xml2::xml_add_child(
+        detail,
+        "summary",
+        paste0("Compare the perpendicular section (", other, ")")
+      )
+      add_section(
+        detail,
+        "-cross",
+        "In the perpendicular section the bare and mounted film hits nearly coincide."
+      )
+    }
+    xml2::xml_add_child(panel, "p", section)
+  }
+  if (is.null(section)) {
+    xml2::xml_add_child(figure, "figcaption", caption)
+  }
   cat(as.character(xml2::xml_root(figure), options = "no_declaration"), "\n")
 }
 adapter_plate = function(id, caption, gallery = "lens-adapters", state = "") {
@@ -121,16 +241,17 @@ adapter_plate = function(id, caption, gallery = "lens-adapters", state = "") {
     caption,
     paste("Petzval portrait.", caption),
     adapter_alt[[id]],
-    id
+    id,
+    section = if (id %in% names(section_note)) section_note[[id]]
   )
 }
 ```
 
 Each call returns a self-contained `.rrlens` path. Pass it to
 `camera_description_file` in `render_scene()` or `render_animation()`.
-Supply `filename` to keep a profile across sessions. A profile holds one front
-attachment. Supplying another replaces it, omitting `adapter` keeps the
-current attachment, and explicitly passing `NULL` removes it. These changes
+Supply `filename` to keep a profile across sessions. A profile holds a single attachment or an ordered list.
+Supplying another replaces it. Omitting `adapter` keeps the current
+assembly and explicitly passing `NULL` removes it. These changes
 reuse the base objective's primary fit. Setting `focal_length` to a new value
 recalibrates a glass objective.
 
@@ -140,9 +261,82 @@ recalibrates a glass objective.
 | `film_size` | The film diagonal in mm for calibration. New catalog lenses use the diagonal in `camera_lenses_available()`. Set the actual diagonal again at render time. |
 | `focal_distance` | The focus distance in metres. At render time the camera changes film-to-lens spacing. |
 | `aperture` in `render_scene()` | The diameter of the iris opening in mm. |
-| `pupil` | The opening on any catalog lens, plus ray directions and transmission on analytic lenses. |
-| `adapter` | One attachment in front of the objective. |
+| `pupil` | Aperture, transmission, tilt, shift and squeeze, plus independent aberration controls on analytic lenses. |
+| `adapter` | One attachment or a list from the objective outward. |
 | `ghosts` | The optional reflected-light pass for a glass lens. |
+
+## Choose a working f-number
+
+A glass lens ID such as `"telephoto"` builds a polynomial profile the first
+time it is rendered in an R session. Later renders reuse the fit. For a
+surface-by-surface reference, pass the full path of its four-column
+prescription. Analytic IDs continue to sample their pupil directly.
+
+`camera_lenses_available()` reports both the full-open stop diameter and the
+widest f-number. The f-number is focal length divided by the entrance pupil
+diameter, measured looking into the objective from the scene at infinity.
+The glass in front of the stop magnifies it. At f/8 the telephoto has a
+31.2 mm entrance pupil and a 27.46 mm physical stop. A mask or a front
+attachment may reduce the light reaching the film further.
+
+```{r working-stop}
+telephoto = camera_lens("telephoto",
+  pupil = lens_pupil(
+    f_number = 8, shape = 7, rotation = 15, blade_curvature = 0.35,
+    tilt = c(0, 3), shift = c(0, 1), apodization = 0.4
+  )
+)
+portrait = camera(camera_description_file = telephoto, iso = 200)
+```
+
+The saved lens opens to f/8 by default. For a single shot,
+`render_scene(scene, camera = portrait, f_number = 11)` stops down without
+changing the pose or ISO. To specify the physical stop instead, supply
+`aperture` in millimetres. Omit both settings to use the saved opening or
+the full stop. `camera_scale` scales the film and lens together.
+
+On glass, `tilt` rotates the sensor in degrees and `shift` translates it in
+millimetres. Both affect direct rays and ghosts. `obstruction` blocks a
+central disc. `apodization` reduces transmission toward the rim. `vignette`
+adds a second opening that clips oblique rays. To design a custom iris,
+supply a numeric `mask` matrix from zero (opaque) to one (clear). Its first
+row is the top. The renderer samples transmission at every stop crossing.
+The glass prescription determines swirl, field curvature and spherical
+aberration. Use an analytic pupil to set these independently.
+
+## Combine attachments and animate a zoom
+
+```{r stacked-lens}
+stacked = camera_lens(base,
+  adapter = list(
+    lens_adapter_anamorphic("vertical", squeeze = 1.35),
+    lens_adapter_split(power = 0.21)
+  ), ghosts = lens_ghosts(samples = 2048L)
+)
+```
+
+From the scene, light meets the split diopter, the cylindrical glass,
+then the Petzval. Camera rays travel in the opposite order. Ideal plates
+redirect transmitted rays. Physical surfaces can also reflect them. The
+renderer traces stacked ghost paths and ghosts through transmission masks
+surface by surface.
+
+```{r zoom-motion}
+move = generate_camera_motion(
+  positions = rbind(c(0, 1, -8), c(0, 1, -6)),
+  focal_lengths = c(35, 65), f_numbers = c(8, 11), isos = c(100, 200),
+  focal_distances = c(8, 6), frames = 48, type = "linear"
+)
+zoom_camera = camera(motion = move, camera_description_file = "zoom")
+```
+
+Pass `zoom_camera` to `render_animation(camera = ...)`. The zoom moves its
+groups over 31–87 mm. Each distinct focal length needs its own fit. For a
+prime, changing focal length scales the design. Changing focus alone reuses
+the fit. To integrate the pull over the shutter, supply `times = (0:47) / 24`,
+`fps = 24` and `shutter_offsets = c(0, 1 / 48)`. Offline rendering splits the
+pixel samples among up to eight optical configurations per frame and
+averages the linear images before tone mapping.
 
 ## Customize a pupil
 
@@ -179,11 +373,45 @@ controls for tilt, shift, squeeze, aberrations and transmission. To adjust
 those additional controls on a Petzval-style analytic model, choose
 `"petzval-vortex-85"`.
 
-# Where does the focus go?
+# How a front attachment changes the light {#front-attachments}
+
+Read the side views **from left to right**, in the direction light travels.
+Each portrait pairs a front view with a section through the same attachment.
+The diagram follows **one distant point** through the attachment, the green
+Petzval glass, the black iris and finally the purple film. Camera rays follow
+the same path in reverse. In a stack, the last item in `adapter` faces the scene.
+
+* A **gold line** marks an ideal optical plane. A thin diopter changes
+  direction at that plane. A prism selects a deflection by sector. An afocal
+  converter also changes ray height, drawn as a step at the plane.
+* A **gold glass element** has thickness, a finite rim and refracting faces.
+  Look for bends at both faces. These surfaces also contribute reflections
+  when you enable ghosts.
+* **Dashed blue** shows the bare lens. **Solid orange** follows the same
+  incoming rays with the attachment mounted. Overlapping lines mean the rays
+  agree. The diagram includes rays that reach the film in both cases.
+
+The **film inset** shows where those rays land, with x to the right and y up,
+before any desqueeze. Its width is printed below it. A cluster displaced
+from the blue reference means the image moved. A spread of hits from one
+point means blur. The dots sample
+a slice through the pupil, so their density does not measure brightness.
+For a prism the side view follows one facet and the inset includes every facet.
+
+The bench uses the portrait camera scale of 2.6 and fixes the film at the
+bare Petzval's paraxial infinity focus to isolate the attachment. The
+portraits use finite focus. The incident angle is measured from the optical
+axis. The section angle runs from horizontal (0°) toward vertical (90°) in
+the front view. The window inset is centered on the bare off-axis hit.
+On a narrow screen, scroll across the diagram to follow the rays to the film.
+
+[Switch between attachments and toggle ghosts](#mounted-ghost-view).
+
+## Where does the focus go?
 
 Here the main lens is focused at **5.33 m** on the lights behind the figure.
 In the diagrams, green marks the powered part of an ideal diopter across an 80 mm
-window in its plane. The arrows show the direction of the bend or the powered
+window in the front view. The arrows show the direction of the bend or the powered
 meridian. A diopter adds optical power to the rays that pass through its glass.
 Start with `power = 1 / near - 1 / far`, measuring both distances in metres
 from the attachment. Tune the result at the working aperture. Near a cut edge,
@@ -231,7 +459,7 @@ sampled by off-axis rays. For the cylinder, `angle` identifies the direction of
 optical power. At zero degrees it acts horizontally. For a strip, the angle
 sets the direction perpendicular to its cut edges.
 
-# Change the framing from one camera position
+## Change the framing from one camera position
 
 For this group and the prisms below, the main focus is **2.88 m**. Compare the
 hand, shoulder and rows of lights against this second bare reference. The
@@ -267,14 +495,48 @@ tele = camera_lens(base, adapter = lens_adapter_afocal(1.4))
 vertical = camera_lens(base, adapter = lens_adapter_anamorphic("vertical"))
 ```
 
-The wide/tele model is afocal and idealized. At the attachment plane the
+The wide/tele model is afocal and idealized. The front-view illustration
+follows camera rays toward the scene. The side view below it follows incoming
+light in reverse, so the two scale factors trade places. At the attachment plane the
 film-to-scene ray height is multiplied by the magnification and its slope is
 divided by it. It changes framing and pupil size together. Finite-distance
 focus can shift, as it does in this fixed-focus comparison. The anamorphic
 attachment instead traces a specific four-surface cylindrical converter. Its
-squeeze is fixed at 1.5×, with square-pixel desqueeze already applied.
+squeeze defaults to 1.5×. Choose a factor above 1 and up to 3. The renderer
+already applies square-pixel desqueeze. The powered meridian is perpendicular
+to the cylinder axis. Open the perpendicular view to see the same 5° test
+in the other meridian. There the two cylinders act like parallel windows.
 
-# Repeat the subject with prism facets
+Set `focal_distance` to the distance from the camera to the subject.
+A left click in the preview turns the camera toward the selected point.
+The camera traces rays from that point through the open pupil to the film.
+It adjusts film spacing to minimize the root mean square (RMS) radius
+of the point's image. With an anamorphic converter, it also adjusts the
+gap between the cylinders and measures the spot after desqueeze. The
+aperture stays at the setting you chose. Aperture changes and focus pulls
+repeat this calculation without fitting the objective again. The effective
+squeeze can change slightly as focus moves.
+
+At wide apertures, rays near the rim can reach their tightest focus at a
+different film position from rays near the center. A single film plane
+then records a spot even at the best setting. Split diopters and other
+creative plates still apply their own optical effects to the focused lens.
+
+![The 250 mm telephoto and 1.5× vertical converter focus on a point at 3 m. The highlighted rays cross the axis on opposite sides of the best film position.](figures/lens-schematics/telephoto-focus.png)
+
+The 1.5× vertical converter gives the Petzval wide, defocused bulbs near
+the center of the portrait. The shapes turn toward the edges of the frame.
+If a subject still looks soft with a long lens or the soft-focus meniscus,
+try stopping down. For example, at 3 m with the 250 mm telephoto, try
+`aperture = 10` and increase exposure to compensate for the smaller stop.
+
+For a single anamorphic converter, the reflected pass traces each incoming
+ray through the moving front element. Its position and direction at the
+stationary rear cylinder supply the inputs to the sparse fits. Paths that
+reflect in the moving element are traced surface by surface. All 55 pairs
+remain eligible with the Petzval.
+
+## Repeat the subject with prism facets
 
 Each facet occupies a different sector of the opening and redirects the rays
 crossing it. The lights and silhouette repeat together. Off axis, facets can
@@ -307,6 +569,150 @@ facet pattern. Each ray takes one path with unit transmission, so increasing
 the number of facets divides the pupil among more views.
 
 # Internal reflections and supported lenses
+
+## Which paths reach the sensor?
+
+Each off-axis light can produce **many ghosts**. Number the Petzval's seven
+refracting interfaces from the scene toward the sensor. Light can reflect
+first at face 6, travel back through faces 5, 4 and 3, reflect at face 2,
+then pass through the remaining glass to the sensor. That route crosses
+the iris three times. It is one of the 21 routes the renderer evaluates
+for the same incoming ray.
+
+The first reflection has to be deeper in the assembly than the second.
+That gives **N(N − 1)/2 glass pairs** for N interfaces. The iris and ideal
+plates can change or block a ray on each crossing. Neither contributes a
+reflecting face.
+
+| Assembly | Interfaces | Glass pairs | Extra paths with a reflective sensor |
+|---|---:|---:|---:|
+| Petzval | 7 | 21 | 7 |
+| Petzval and a glass singlet | 9 | 36 | 9 |
+| Petzval and the anamorphic converter | 11 | 55 | 11 |
+
+The 55 include 21 pairs inside the Petzval, 6 inside the converter and
+28 spanning the air gap. A pair can be dim, overlap another ghost, miss
+the sensor or be blocked completely. Counting visible spots can therefore
+underestimate the number of paths.
+
+### Explore one light through the Petzval
+
+Choose a thumbnail to isolate a pair. The row gives the **first reflection**
+and the column gives the **second**. Try row 6, column 2 to follow the
+example above. The bottom row starts at the sensor (S). The three buttons
+show how the paths add up. Each arc connects the first reflection on
+the right to the second on the left. Green arcs start at glass and orange
+arcs start at the sensor. The spacing is schematic.
+
+```{r petzval-ghost-pairs, echo=FALSE, results='asis'}
+sheet = knitr::image_uri("figures/attachment-ghosts/petzval-pairs.png")
+tile_style = function(i) {
+  sprintf("background-position:%.8f%% %.8f%%", 100*((i-1)%%8)/7, 100*((i-1)%/%8)/3)
+}
+cat(sprintf('<div id="ghost-pairs" style="--sheet:url(%s)">', sheet))
+cat('<div class="gp-layout"><div class="gp-grid" role="group" aria-label="Individual reflection pairs">')
+cat('<span class="gp-key" style="grid-column:1/9">First ↓ &nbsp; &nbsp; Second reflection →</span>')
+cat('<span></span>',sprintf('<span>%d</span>',1:7))
+for (first in 2:8) {
+  label = if (first==8) "S" else first
+  cat(sprintf('<span style="grid-row:%d;grid-column:1">%s</span>',first+1,label))
+  for (second in seq_len(first-1)) {
+    index = choose(first-1,2)+second
+    origin = if(first==8) "Sensor" else paste("Face",first)
+    title = sprintf("%s → face %d → sensor",origin,second)
+    crossings = if(first>3 && second<=3) "Three iris crossings" else "One iris crossing"
+    cat(sprintf(paste0('<button type="button" class="gp-thumb gp-image" data-view="%d" style="grid-row:%d;grid-column:%d;%s" ',
+      'data-label="%s" data-detail="%s" aria-label="%s" title="%s" aria-pressed="false"></button>'),
+      index,first+1,second+1,tile_style(index),title,crossings,title,title))
+  }
+}
+cat('</div><div class="gp-inspect" aria-live="polite">')
+cat(sprintf('<div class="gp-image gp-output" role="img" aria-label="All 21 glass pairs" style="%s"></div>',tile_style(29)))
+cat('<strong>All 21 glass pairs</strong><span>Glass reflections alone</span></div></div>')
+cat('<div class="gp-switch" role="group" aria-label="Combined ghost views">')
+for (i in 1:3) {
+  label = c("All 21 glass pairs","7 sensor returns","All 28 paths")[i]
+  detail = c("Glass reflections alone","Sensor reflectance of 2%","Glass pairs plus sensor returns")[i]
+  cat(sprintf(paste0('<button type="button" data-view="%d" style="%s" data-label="%s" data-detail="%s" ',
+    'aria-pressed="%s">%s</button>'),28+i,tile_style(28+i),label,detail,if(i==1) "true" else "false",label))
+}
+cat('</div><svg class="gp-map" viewBox="0 0 540 112" role="img" aria-label="Return paths for all 21 glass pairs">')
+# An arc connects just the two reflections, starting at the deeper face.
+# Space the interfaces apart to keep even adjacent pairs legible.
+x = c(22, 82, 142, 262, 322, 382, 442, 512)
+for (first in 2:8) {
+  for (second in seq_len(first-1)) {
+    begin = x[first]
+    end = x[second]
+    middle = (begin+end)/2
+    control = 74 - 2*(9+(begin-end)*.12)
+    cat(sprintf('<path data-pair="%d" class="%s" d="M%d 74 Q%.1f %.1f %d 74"/>',
+      choose(first-1,2)+second,if(first==8) "gp-sensor" else "gp-glass",begin,middle,control,end))
+  }
+}
+cat('<line x1="202" x2="202" y1="25" y2="81" stroke="#889f92" stroke-dasharray="3 3"/>')
+cat('<text x="202" y="101">Iris</text>')
+for(i in seq_along(x)) {
+  cat(sprintf('<circle cx="%d" cy="74" r="4" fill="%s"/><text x="%d" y="101">%s</text>',
+    x[i], if(i==8) "#b75628" else "#21675b", x[i], if(i==8) "S" else i))
+}
+cat('</svg></div>')
+```
+
+<script>
+(function() {
+  const panel = document.getElementById("ghost-pairs");
+  const view = panel.querySelector(".gp-output");
+  panel.addEventListener("click", function(event) {
+    const button = event.target.closest("button");
+    if (!button) return;
+    panel.querySelector('[aria-pressed="true"]').setAttribute("aria-pressed","false");
+    button.setAttribute("aria-pressed","true");
+    view.style.backgroundPosition = button.style.backgroundPosition;
+    view.setAttribute("aria-label",button.dataset.label);
+    panel.querySelector(".gp-inspect strong").textContent = button.dataset.label;
+    panel.querySelector(".gp-inspect span").textContent = button.dataset.detail;
+    const selection = Number(button.dataset.view);
+    const map = panel.querySelector(".gp-map");
+    map.setAttribute("aria-label", "Return paths for " + button.dataset.label);
+    map.querySelectorAll("path").forEach(function(arc) {
+      const pair = Number(arc.dataset.pair);
+      const included = selection === pair || selection === 31 ||
+        (selection === 29 && pair <= 21) || (selection === 30 && pair > 21);
+      arc.style.display = included ? "inline" : "none";
+      arc.style.strokeWidth = selection === pair ? "3" : "1.5";
+    });
+  });
+})();
+</script>
+
+These are the individual contributions from the surface tracer for one
+white directional light. Every view uses the same 55 mm film diagonal,
+2.88 m focus, full aperture, 95 nm coatings and logarithmic display scale.
+The sums are computed in linear light. Direct illumination and bloom are off.
+
+### Reflections from the sensor
+
+With `sensor_reflectance = 0.02`, the sensor reflects 2% of the incident
+light back toward the glass. Each refracting face can send a portion of
+that light back to the sensor. The first hit must land on the active
+sensor area. Both visits use the current focus spacing, sensor tilt and
+shift. These extra paths are traced through the surfaces even when the
+glass pairs use polynomial fits.
+
+```{r sensor-return, eval=FALSE}
+glass_only = camera_lens("petzval", ghosts = TRUE)
+with_sensor = camera_lens(glass_only,
+  ghosts = lens_ghosts(sensor_reflectance = 0.02)
+)
+```
+
+The 2% value illustrates the effect. Use a single fraction or three RGB
+fractions for a particular sensor. The model treats the sensor as a flat
+specular reflector and leaves direct exposure unchanged. Set the fraction
+to zero to keep all the glass pairs and remove only the sensor returns.
+
+## Which attachments add reflecting faces?
 
 | Attachment | Objectives supported for direct imaging | Reflecting surfaces with a glass objective |
 |---|---|---|
@@ -359,8 +765,9 @@ settings keep their previous values. Run `?lens_ghosts` for the full reference.
 
 | Setting | Default | Effect |
 |---|---|---|
-| `samples` | `4096L` | Average pupil samples per light per frame. Increase this to reduce grain. |
+| `samples` | `4096L` | Average pupil samples per light per frame. Deferred previews and paused timelines can exceed this budget. |
 | `strength` | `1` | Multiplies reflected light. Zero hides the reflections and keeps the fit. |
+| `sensor_reflectance` | `0` | Fraction of light the sensor reflects back to the glass. A positive value adds one path per refracting interface. |
 | `coating_nm` | `0` | Coating thickness in nanometres. Zero gives bare glass. Supply one value or one per prescription row, including attachment surfaces and iris rows. |
 | `method` | `"polynomial"` | Uses sparse fits with exact tracing near boundaries. Choose `"trace"` for surface tracing throughout. |
 
@@ -378,14 +785,73 @@ singlet = camera_lens(base,
 muted = camera_lens(singlet, ghosts = lens_ghosts(strength = 0))
 ```
 
-The faceted glass prism always uses
-exact tracing because its surface normal jumps at each ridge. Each modeled
-ghost reflects twice at distinct sequential interfaces. Glass edges, facet-to-facet bounces on the
+The faceted glass prism uses exact tracing because its surface normal
+jumps at each ridge. Glass edges, facet-to-facet bounces on the
 entrance face, and higher-order paths are outside this model. Changing strength
 or sampling budget reuses a fit. Changing a physical prescription or coating
 recalibrates it.
 
+## Can I denoise just the reflected light? {#smooth-ghosts}
+
+The ghost pass already has its own linear RGB buffer. For both stills and
+animations, `denoise = TRUE` acts on the main image. The renderer then adds
+the ghosts **before** bloom and tone mapping. Sparse polynomials predict ray
+paths. The grain comes from distributing a finite number of light samples
+over the film, and can also appear with `method = "trace"`.
+
+By default, `lens_ghosts(reconstruction = "adaptive")` smooths only the
+reflections, even with scene denoising off. Every update starts from the
+accumulated sensor hits. Each channel retains its total light, including
+at the frame edges. The filter narrows continuously as more rays reach
+the entrance pupil. Increasing the number of incident rays sixteenfold
+roughly halves the filter width. To resolve a narrow streak, increase
+`lens_ghosts(samples = ...)` without changing the camera sample count.
+
+Try `reconstruction = "wavelet"` when you want to smooth the mottled
+interior of a broad ghost while keeping a thin streak sharp. The filter
+compares two groups of rays at five spatial scales. Differences between
+groups estimate how much detail is noise at each scale. It alternates
+whole batches between groups as the preview accumulates. For a single
+batch it divides incoming rays between the groups, keeping the reflections
+from each ray together. The filter uses only the current exposure. Fine
+streaks may still fluctuate in width during motion.
+
+```{r wavelet-ghosts, eval=FALSE}
+portrait = camera_lens(
+  "petzval",
+  adapter = lens_adapter_anamorphic("vertical"),
+  ghosts = lens_ghosts(samples = 4096L, strength = 2, reconstruction = "wavelet")
+)
+```
+
+Use `reconstruction = "bilinear"` to inspect the original hits. Each ray
+deposits its light in up to four neighboring pixels. All three settings work
+in previews, stills and animations and share the same optical fits.
+
+![One lamp through the Petzval. Left, 16,384 samples with bilinear splats. Center, the same samples with adaptive reconstruction. Right, a 524,288-sample bilinear reference. All three views omit the direct image and use the same square-root display curve.](figures/lens-schematics/ghost-smoothing.png)
+
+In this example, adaptive reconstruction reduced linear RGB root mean
+square error against the reference from **0.00625 to 0.00161**. The
+summed light changed by less than 0.0001%. Look at the edge of the
+brightest disc. Smoothing reduces grain but can soften fine detail.
+The example below subtracts a matching direct render to show the
+reflections in isolation. A normal render does this filtering in one pass.
+
+```{r smoothing-code, include=FALSE}
+knitr::read_chunk("scripts/smooth-ghosts.R")
+```
+
+```{r isolate-ghosts, eval=FALSE}
+```
+
+`result` is the linear RGB composite. `reflected` and `smoothed` contain
+the two isolated ghost images.
+
 ## Switch reflections on and off
+
+Choose a setup to see its portrait, attachment and ray paths together. The
+switch changes the reflected light in the portrait. The section always
+shows the direct rays. The two bare references show the Petzval alone.
 
 These 17 comparisons use two brighter bulbs on the front strand to make the
 ghost paths visible. Both exposures in each pair use the same lights, seed,
@@ -450,9 +916,19 @@ cat('</div></div></div>')
   const view = document.getElementById('mounted-ghost-view');
   const select = view.querySelector('select');
   const toggle = view.querySelector('input');
+  const section = document.createElement('div');
+  section.setAttribute('aria-live', 'polite');
+  view.appendChild(section);
+  function showSection() {
+    const diagram = document.querySelector('[data-section="' + select.value + '"]');
+    section.replaceChildren();
+    if (diagram) section.appendChild(diagram.cloneNode(true));
+  }
+  select.addEventListener('change', showSection);
+  showSection();
   view.addEventListener('change', function () {
     const state = toggle.checked ? 'on' : 'off';
-    for (const img of view.querySelectorAll('img')) {
+    for (const img of view.querySelectorAll('img[data-pair]')) {
       img.hidden = img.dataset.pair !== select.value ||
         (img.dataset.state !== undefined && img.dataset.state !== state);
     }
@@ -461,6 +937,192 @@ cat('</div></div></div>')
 </script>
 
 ![The complete set of 17 matched pairs. Each attachment shows ghosts off on the left and on on the right.](figures/attachment-ghosts/contact-sheet.jpg)
+
+# How much does it cost to render? {#rendering-cost}
+
+**For a first pass**, save the lens once, render a small frame with
+`ghosts = FALSE`, then add reflections. For a few lights try
+`lens_ghosts(method = "trace", samples = 1024)` before paying to fit a ghost
+map. That choice affects only the reflections. The primary glass camera
+continues to use its polynomial fit.
+
+## Profile setup and one frame
+
+These are wall times in milliseconds on an Apple M1 Max using four CPU
+workers. These measurements predate parallel ghost tracing and coupled
+anamorphic focus. The current converter adjusts its spacing at camera
+setup and reuses its stationary glass fits as focus changes.
+Each entry is the **median of five trials**. The frame column
+includes reading the profile, initializing the camera, tracing the scene,
+and compositing any ghosts. It excludes the separate build column.
+The test uses one diffuse sphere and four point lights at 192 × 128,
+16 Sobol samples per pixel, two bounces, a 55 mm film diagonal and 3 m focus.
+It uses CPU next-event estimation, seed 42, raw output, no denoising and no
+bloom. This small scene makes camera overhead easy to see. The gallery
+portraits have much more scene work.
+
+```{r cost-data, echo=FALSE}
+costs = read.csv("figures/lens-schematics/costs.csv")
+large = read.csv("figures/lens-schematics/costs-large.csv")
+costs = rbind(costs, large[names(costs)])
+stopifnot(all(table(costs$id) == 5))
+summary_ms = aggregate(
+  costs[c("build_ms", "frame_ms", "bytes")],
+  list(costs$id),
+  median
+)
+rownames(summary_ms) = summary_ms$Group.1
+cases = c(
+  analytic = "Analytic round 85 mm",
+  prescription = "Petzval, raw prescription",
+  petzval = "Petzval, fitted primary",
+  stopped = "Petzval at f/8",
+  blades = "Six iris blades",
+  mask = "16 × 16 transmission mask",
+  tilt = "3° sensor tilt and 1 mm shift",
+  budget = "Fitted ghosts, 1,024",
+  polynomial = "Fitted ghosts, 4,096",
+  sensor = "Fitted ghosts, 4,096 plus sensor",
+  traced = "Traced ghosts, 4,096",
+  sensor_trace = "Traced ghosts, 4,096 plus sensor",
+  polynomial_large = "Fitted ghosts, 262,144",
+  trace_large = "Traced ghosts, 262,144",
+  vertical_ghosts = "Vertical 1.5×, fitted ghosts",
+  vertical_trace = "Vertical 1.5×, traced ghosts"
+)
+ids = names(cases)
+frame_range = vapply(
+  ids,
+  function(id) {
+    paste(range(costs$frame_ms[costs$id == id]), collapse = "–")
+  },
+  character(1)
+)
+times = summary_ms[ids, ]
+knitr::kable(
+  data.frame(
+    Case = unname(cases),
+    Build = ifelse(is.na(times$build_ms), "—", times$build_ms),
+    Frame = times$frame_ms,
+    Range = unname(frame_range),
+    MB = ifelse(times$bytes < 1e4, "<0.01", sprintf("%.2f", times$bytes / 1e6))
+  ),
+  row.names = FALSE,
+  align = "lrrrr"
+)
+```
+
+The first three rows start from the catalog or a raw prescription.
+The other builds edit a saved, direct-only Petzval. Build time includes
+writing a new profile and any **new** fits. The raw prescription builds
+its exit-pupil bounds inside the frame call. Range gives the fastest and
+slowest frames. MB is file size in decimal megabytes. Ghost counts are
+average samples **per light**. Sensor rows use 2% reflectance. The vertical rows use 4,096 samples per light.
+
+On this test, the fitted primary avoids several seconds of setup on the
+raw glass path. The tradeoff for ghosts is different. With four lights
+at 4,096 samples, the exact ghost pass gave a shorter total frame time.
+The saved sparse map is about 17 MB, and the renderer has to read and
+prepare it. A separate warm `readRDS()` took
+`r median(large$read_ms[large$id == "polynomial_large"])` ms for the fitted
+profile and `r median(large$read_ms[large$id == "trace_large"])` ms for the
+traced profile. With 262,144 samples per light the fitted version saved
+**404 ms per frame** on the median. That recovers the extra 1,716 ms of
+setup in about five frames if the profile stays fixed. Measure your own
+scene before choosing a method for a long sequence.
+
+## Each attachment on the Petzval
+
+Read across to compare direct imaging and the same attachment with
+`ghosts = TRUE` at 4,096 samples per light. The two build columns start
+from the same direct-only Petzval. The stack places the vertical converter
+next to the Petzval and the split diopter farther out. The faceted glass
+prism and stack always trace their ghosts. All times are medians in ms.
+
+```{r attachment-costs, echo=FALSE}
+named = read.csv("figures/attachment-ghosts/linear-differences.csv")
+named = named[!named$lens %in% c("near", "far"), ]
+ids = c(named$lens, "stack")
+direct_ms = summary_ms[ids, ]
+ghost_ms = summary_ms[paste0(ids, "_ghosts"), ]
+stopifnot(!anyNA(direct_ms), !anyNA(ghost_ms))
+knitr::kable(
+  data.frame(
+    Attachment = c(named$label, "Vertical plus split"),
+    Build = direct_ms$build_ms,
+    Frame = direct_ms$frame_ms,
+    GhostBuild = ghost_ms$build_ms,
+    GhostFrame = ghost_ms$frame_ms
+  ),
+  col.names = c(
+    "Attachment",
+    "Build",
+    "Frame",
+    "Build with ghosts",
+    "Frame with ghosts"
+  ),
+  row.names = FALSE
+)
+```
+
+A wider field, a smaller iris or clipping by a rim changes which scene rays
+survive. Two attachments can therefore have different frame times even
+when they use the same number of optical surfaces. Small timing differences
+can also be run-to-run variation. A low time for a stack can reflect heavy
+clipping. Compare the images as well as the numbers.
+
+## What changes the work?
+
+| Control | Cost and reuse |
+|---|---|
+| Catalog ID, saved profile, raw path | Glass IDs cache the primary fit in the R session. Save a `.rrlens` file to reuse the fit across sessions. A raw glass prescription takes the surface path. An analytic pupil uses a direct formula and has no ghost pass. |
+| Focal length and zoom | A new glass focal length recalibrates the primary and any fitted ghost maps. A fixed set of focal lengths can reuse profiles. Continuous zoom can require many fits. |
+| Focus, film size, camera scale | Render-time focus changes lens spacing. Render-time gate and scale change sampling geometry. These keep the fits. Explicitly recalibrating a saved profile in `camera_lens()` with a new film size or focus rebuilds the primary fit. |
+| Aperture, f-number, tilt, shift | Reuse the fit. These controls can change the fraction of accepted rays and how often a boundary needs exact tracing. A smaller opening can need more samples for clean results. |
+| Shape, rotation, blade curvature | Add iris tests. Near a blade or mask edge, the renderer checks actual crossings. Strong clipping reduces the number of contributing rays. |
+| Transmission mask, obstruction, apodization, vignette | Add work per pupil or iris sample. On glass they force exact ghost tracing at every crossing. Use `method = "trace"` to avoid building a map that these settings bypass. |
+| Analytic aberrations and squeeze | Swirl, curvature, spherical aberration and analytic squeeze change the pupil calculation without adding surfaces. Glass squeeze mounts a four-surface converter. |
+| Diopters, ideal prisms, afocal converters | One plane transfer per ray. An ideal prism chooses one sector per ray, even for five copies. Ideal plates can reuse a saved objective ghost fit. |
+| Physical attachments and stacks | Trace each extra glass face for direct rays. With ghosts the pair count grows quadratically with the number of refracting faces. Changing glass, its orientation, squeeze or coatings can require a new ghost fit. |
+| Ghost method, strength and coatings | Polynomial evaluation can fall back to tracing. `"trace"` skips fitting. A new strength keeps the fit. Zero skips the pass but still loads the profile. `ghosts = FALSE` removes the saved map. Coatings change reflected throughput. |
+| Sensor reflectance | Any nonzero channel adds a shared direct trace and one exact return per interface. Raising the fraction changes brightness without increasing the path count. |
+| ISO, exposure and motion | ISO alone does not add rays. Motion during the shutter can require multiple optical states. A varying lens can divide camera samples among up to eight states and repeat setup and ghost work for those states. |
+
+**Budget the passes separately.** Direct camera work scales with pixels
+times camera samples. Ghost sampling scales primarily with the number of
+lights, the average samples per light and the number of reflection paths.
+The renderer gives brighter sources a larger share, tests visibility and
+clips rays. It also allocates and composites a full-resolution RGB buffer.
+Adaptive reconstruction makes two smoothing passes along each axis.
+Its cost scales with the pixel count and stays the same as the filter
+narrows. Interactive refinement keeps a second RGB buffer so that smoothing
+never alters accumulated samples. Wavelet reconstruction uses additional
+CPU time and temporary buffers proportional to the film area, even when
+Metal traces the glass. It uses the same rays and optical fit as the
+other settings.
+To reduce noise in reflected light, increase `lens_ghosts(samples = ...)`.
+
+CPU ghost tracing uses the renderer's worker count. When the renderer
+requests Metal, the GPU evaluates the glass pairs and the CPU handles
+visibility, checks ambiguous rays and adds the contributions in order.
+Custom pupils, stacked or faceted attachments and sensor reflections use
+the CPU. For a Metal request, check `attr(frame, "wavefront")$ghost_backend`
+on the returned frame to see which path ran.
+
+**Previewing reflections.** Set `preview = TRUE` and `deferred_render = TRUE`
+to adjust the lens before starting the final render. Try changing focus with
+**1** and **2**, then hold the camera still. Each update adds a batch of
+samples from every light, spread across the pupil and interleaved across
+shutter times. A deferred preview or paused timeline keeps adding fresh
+samples beyond the frame budget while the view stays fixed. The renderer
+averages the accumulated light so the extra samples reduce noise without
+increasing exposure. Press **G** to hide reflections and pause ghost sampling.
+Press **G** again to resume from the same samples. With Open Image Denoise,
+press **N** to toggle scene denoising independently of ghost reconstruction.
+**Shift+Enter** saves the current view. **Return** uses both settings, keeps
+the samples already collected and finishes any remaining ghost budget if
+reflections are on. Moving the camera or
+changing the optics starts a fresh exposure.
 
 # Illustrated lens catalog {#lens-catalog}
 
@@ -546,6 +1208,9 @@ tree3d installed.
 ```sh
 Rscript vignettes/scripts/lens-adapters.R
 Rscript vignettes/scripts/attachment-ghosts.R
+Rscript vignettes/scripts/ghost-pairs.R
+Rscript vignettes/scripts/smooth-ghosts.R
+Rscript vignettes/scripts/lens-costs.R
 ```
 
 The first script writes each direct frame and a labeled contact sheet to
@@ -562,12 +1227,21 @@ The second script writes the off/on pairs, their contact sheet, and the linear
 RGB comparison measurements to `vignettes/figures/attachment-ghosts/`.
 Its optional arguments set the directory, width, camera samples and ghost budget.
 
+The third script traces the individual Petzval pairs and builds the interactive
+figure's image grid. It uses the package's internal transfer probe.
+The fourth reproduces the smoothing comparison and checks the error and
+total light. The fifth reruns the CPU benchmark and saves individual
+trials to `costs.csv` and `costs-large.csv` in
+`vignettes/figures/lens-schematics/`. Allow several minutes for the fits
+and the raw glass camera.
 
 To regenerate the catalog portraits and the optical diagrams from the checkout,
 run the following commands. The portraits use the catalog film diagonals and full-open apertures, with
 192 Sobol samples per pixel and 1,536 for the soft-focus meniscus. The diagram script reads
 the prescriptions, shares the portrait attachment settings, and compiles the
-renderer's pupil sampler and cylindrical surface table with Rcpp.
+renderer's pupil sampler, ideal transfers and cylindrical surface table with
+Rcpp. To update only the side views and film hits, add `--sections-only`
+to the second command.
 
 ```sh
 Rscript vignettes/scripts/catalog-portraits.R

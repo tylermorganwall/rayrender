@@ -1,3 +1,14 @@
+deformation_fixture = function(name, extension = "gltf") {
+  testthat::test_path(
+    "..",
+    "..",
+    "inst",
+    "animation",
+    "fixtures",
+    paste0("deform-", name, ".", extension)
+  )
+}
+
 rigid_model_fixture = function(emissive = FALSE) {
   material = if (emissive) light("orange", intensity = 1) else diffuse("orange")
   body = animation_model_node(

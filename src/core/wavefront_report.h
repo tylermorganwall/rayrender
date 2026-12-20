@@ -4,9 +4,9 @@
 #include <Rcpp.h>
 #include "wavefront.h"
 
-inline Rcpp::List WavefrontReportToR(const WavefrontReport &report) {
+inline Rcpp::List WavefrontReportToR(const WavefrontReport &report, const Rcpp::List &image) {
   using Rcpp::_;
-  return Rcpp::List::create(
+  auto result = Rcpp::List::create(
     _["used"] = report.used, _["fallback"] = report.fallback,
     _["scene_reused"] = report.scene_reused,
     _["acceleration_builds"] = double(report.acceleration_builds),
@@ -25,5 +25,8 @@ inline Rcpp::List WavefrontReportToR(const WavefrontReport &report) {
     _["sample_seconds"] = report.sample_seconds,
     _["atmosphere_seconds"] = report.atmosphere_seconds,
     _["completed_samples"] = double(report.completed_samples));
+  for (const char *key : {"ghost_backend", "ghost_fallback"})
+    if (image.hasAttribute(key)) result[key] = image.attr(key);
+  return result;
 }
 #endif

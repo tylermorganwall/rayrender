@@ -65,5 +65,6 @@ tools/pbrt
 # Keep the rendered model-animation vignette reproducible from the checkout.
 !vignettes/figures/model-animation/*.png
 !vignettes/figures/lens-schematics/*.png
+!vignettes/figures/attachment-ghosts/petzval-pairs.png
 /vignettes/model-animation.html
 /vignettes/model-animation.R

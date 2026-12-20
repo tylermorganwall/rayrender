@@ -1,3 +1,19 @@
+test_that("the complete catalog resolves under extdata/lenses", {
+  catalog = camera_lenses_available()
+  expect_true(all(startsWith(catalog$file, "lenses/")))
+  extdata = system.file("extdata", package = "rayrender", mustWork = TRUE)
+  paths = vapply(
+    catalog$lens,
+    resolve_lens_file,
+    character(1),
+    USE.NAMES = FALSE
+  )
+  expect_identical(
+    normalizePath(paths, mustWork = TRUE),
+    normalizePath(file.path(extdata, catalog$file), mustWork = TRUE)
+  )
+})
+
 test_that("camera_lens uses the catalog gate and preserves a saved calibration size", {
   path = camera_lens("petzval")
   expect_identical(
@@ -8,7 +24,10 @@ test_that("camera_lens uses the catalog gate and preserves a saved calibration s
   scaled = readRDS(camera_lens(custom, focal_length = 100))
   expect_equal(scaled$coefficients[1, 2] * 2000, 34, tolerance = 1e-6)
   expect_equal(scaled$optics[["focal_length"]], 100)
-  expect_error(camera_lens(path, pupil = lens_pupil()), "analytic pupil")
+  expect_identical(
+    readRDS(camera_lens(path, pupil = lens_pupil())),
+    readRDS(path)
+  )
   expect_error(camera_lens("round-85", pupil = list()), "lens_pupil")
   expect_error(camera_lens(path, ghosts = list(samples = 32L)), "lens_ghosts")
 })
@@ -24,13 +43,18 @@ test_that("glass iris edits preserve calibration, adapters and all other setting
     readRDS(camera_lens(shaped, pupil = lens_pupil(shape = "round"))),
     readRDS(original)
   )
-  for (extra in list(
-    lens_pupil(shape = 3, swirl = 2),
-    lens_pupil(f_number = 4),
-    lens_pupil(squeeze_axis = "vertical")
-  )) {
-    expect_error(camera_lens(original, pupil = extra), "analytic pupil")
-  }
+  expect_error(
+    camera_lens(original, pupil = lens_pupil(shape = 3, swirl = 2)),
+    "analytic pupil"
+  )
+  expect_equal(
+    readRDS(camera_lens(original, pupil = lens_pupil(f_number = 4)))$f_number,
+    4
+  )
+  expect_error(
+    camera_lens(original, pupil = lens_pupil(squeeze_axis = "vertical")),
+    "adapter"
+  )
   invalid = readRDS(shaped)
   invalid$iris_shape = 2
   saveRDS(invalid, shaped)

@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 351" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 430" role="img" aria-labelledby="title desc">
 <title id="title">How camera_lens maps a film sample into a scene ray</title>
-<desc id="desc">Read from right to left. A film sample and a point sampled at the rear vertex plane define the incident camera ray. The calibrated objective predicts an exit position and direction and an iris hit. An optional front attachment then transforms the ray into the scene. A separate scene-to-film pass traces reflected light.</desc>
+<desc id="desc">Read from right to left. A film sample and a point sampled at the rear vertex plane define the incident camera ray. The calibrated objective predicts an exit position and direction and an iris hit. An optional front attachment then transforms the ray into the scene. The lower panel traces one example from face 6 back to face 2. A triangular array represents all 21 glass pairs in the Petzval ghost pass.</desc>
 <defs>
  <marker id="tip" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L8 4L0 8z" fill="#B75628"/></marker>
  <marker id="return" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L8 4L0 8z" fill="#655580"/></marker>
@@ -8,7 +8,7 @@
 <style>
  text {font-family:system-ui,sans-serif;fill:#223C36} .head {font-size:19px;font-weight:650} .small {font-size:15px} .rule {stroke:#889F92;stroke-width:1.2;fill:none} .glass {fill:#BCDDD5;stroke:#286C61;stroke-width:1.7} .ray {fill:none;stroke:#B75628;stroke-width:2.6;stroke-linejoin:round} .muted {fill:#4D635A}
 </style>
-<rect width="900" height="351" rx="8" fill="#F7F7F1"/>
+<rect width="900" height="430" rx="8" fill="#F7F7F1"/>
 <text class="head" x="29" y="36">Primary camera ray</text><text class="small muted" x="873" y="35" text-anchor="end">Read from the sensor toward the scene</text>
 <path d="M28 140H858" class="rule" stroke-dasharray="4 5"/>
 <g class="glass">
@@ -31,11 +31,52 @@
 <text class="small" x="740" y="218">Film sample</text>
 <path d="M363 65V58H551V65" class="rule"/><text class="small" x="457" y="48" text-anchor="middle">Objective · lens</text>
 <path d="M28 237H872" class="rule"/>
-<text x="29" y="264" class="head">Optional ghost path</text><text class="small muted" x="225" y="264">ghosts = TRUE</text>
-<text x="29" y="294" class="small">Scene light</text>
-<path d="M119 289H258" stroke="#655580" stroke-width="2.5" marker-end="url(#return)"/>
-<g stroke="#568C7F" stroke-width="3"><path d="M284 269V329"/><path d="M382 269V329"/></g>
-<path d="M256 289L382 281L284 301L418 312" fill="none" stroke="#655580" stroke-width="2.6" stroke-linejoin="round" marker-end="url(#return)"/>
-<path d="M355 286.5L328 292" stroke="#655580" stroke-width="2.6" marker-end="url(#return)"/>
-<text x="437" y="311" class="small">Two reflections, then transmission to the sensor</text>
+<text x="29" y="267" class="head">Ghost pass · all glass pairs</text>
+<text class="small muted" x="871" y="266" text-anchor="end">Petzval objective · ghosts = TRUE</text>
+<g font-size="14" text-anchor="middle">
+ <text x="144" y="299">1</text><text x="175" y="299">2</text><text x="206" y="299">3</text>
+ <text x="238" y="299" class="muted">Iris</text><text x="270" y="299">4</text>
+ <text x="301" y="299">5</text><text x="332" y="299">6</text><text x="363" y="299">7</text>
+ <text x="461" y="299">Sensor</text>
+</g>
+<g fill="none" stroke="#82B4A6" stroke-width="3">
+ <path d="M144 310v70M206 310v70M270 310v70M301 310v70M363 310v70"/>
+ <path d="M175 310v70M332 310v70" stroke="#286C61" stroke-width="4"/>
+ <path d="M238 310v10M238 370v10" stroke="#233936" stroke-width="5"/>
+ <path d="M461 310v70" stroke="#645777" stroke-width="4"/>
+</g>
+<text x="29" y="341" class="small">Light</text>
+<path d="M75 336L332 317L175 356L461 370" fill="none" stroke="#655580" stroke-width="2.6" stroke-linejoin="round" marker-end="url(#return)"/>
+<path d="M86 335L118 333M285 329L252 337M385 366L412 368" fill="none" stroke="#655580" stroke-width="2.4" marker-end="url(#return)"/>
+<g fill="#B75628" stroke="#F7F7F1" stroke-width="1.3"><circle cx="332" cy="317" r="5"/><circle cx="175" cy="356" r="5"/></g>
+<text x="29" y="407" class="small">One example · face 6 → face 2 → sensor</text>
+<path d="M506 287V411" class="rule"/>
+<g fill="#286C61">
+<circle cx="541" cy="296" r="7"><title>2 → 1</title></circle>
+<circle cx="541" cy="317" r="7"><title>3 → 1</title></circle>
+<circle cx="561" cy="317" r="7"><title>3 → 2</title></circle>
+<circle cx="541" cy="338" r="7"><title>4 → 1</title></circle>
+<circle cx="561" cy="338" r="7"><title>4 → 2</title></circle>
+<circle cx="581" cy="338" r="7"><title>4 → 3</title></circle>
+<circle cx="541" cy="359" r="7"><title>5 → 1</title></circle>
+<circle cx="561" cy="359" r="7"><title>5 → 2</title></circle>
+<circle cx="581" cy="359" r="7"><title>5 → 3</title></circle>
+<circle cx="601" cy="359" r="7"><title>5 → 4</title></circle>
+<circle cx="541" cy="380" r="7"><title>6 → 1</title></circle>
+<circle cx="561" cy="380" r="7" fill="#B75628"><title>6 → 2</title></circle>
+<circle cx="581" cy="380" r="7"><title>6 → 3</title></circle>
+<circle cx="601" cy="380" r="7"><title>6 → 4</title></circle>
+<circle cx="621" cy="380" r="7"><title>6 → 5</title></circle>
+<circle cx="541" cy="401" r="7"><title>7 → 1</title></circle>
+<circle cx="561" cy="401" r="7"><title>7 → 2</title></circle>
+<circle cx="581" cy="401" r="7"><title>7 → 3</title></circle>
+<circle cx="601" cy="401" r="7"><title>7 → 4</title></circle>
+<circle cx="621" cy="401" r="7"><title>7 → 5</title></circle>
+<circle cx="641" cy="401" r="7"><title>7 → 6</title></circle>
+</g>
+<text x="666" y="316" class="head">21 glass pairs</text>
+<text x="666" y="341" class="small">Each dot is a path.</text>
+<text x="666" y="364" class="small">The orange dot marks</text>
+<text x="666" y="384" class="small">the example at left.</text>
+<text x="666" y="407" class="small muted">All contributions add.</text>
 </svg>

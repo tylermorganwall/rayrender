@@ -4,9 +4,8 @@ test_that("lens selection is retained in authored physical-camera tracks", {
   sampled = camera_at_scene_times(physical, c(0, .05), 30, c(0, 0))
   expect_true(all(sampled$motion$fov == -1))
   expect_true(all(sampled$authored_motion$fov == -1))
-  expect_error(
-    camera_at_scene_times(physical, 0, 30, c(0, .1)),
-    "Physical-camera"
+  expect_true(
+    camera_at_scene_times(physical, 0, 30, c(0, .1))$variable_exposure
   )
   expect_no_error(camera_at_scene_times(physical, 0, 30, c(.01, .01)))
 })
@@ -27,9 +26,8 @@ test_that("zero-width optics use exposure time without changing the scene clock"
   expect_equal(sampled$motion$scene_offset, c(1, 0, 1))
   expect_equal(sampled$scene_time, 2)
   expect_identical(sampled$authored_motion$aperture, motion$aperture)
-  expect_error(
-    camera_at_scene_times(authored, 3, 30, c(0, .1)),
-    "constant aperture"
+  expect_true(
+    camera_at_scene_times(authored, 3, 30, c(0, .1))$variable_exposure
   )
 })
 
@@ -94,16 +92,20 @@ test_that("variable physical snapshots match timeline, still and offline paths",
       tolerance = 1e-7
     )
   }
-  expect_error(
-    do.call(
-      render_scene,
-      c(
-        settings,
-        list(time = 5.5, timeline = c(2, 9), shutter_offsets = c(-.1, .1))
-      )
-    ),
-    "constant aperture and focus"
+  set.seed(119)
+  exposure = do.call(
+    render_scene,
+    c(settings, list(time = 5.5, shutter_offsets = c(-1, 1)))
   )
+  set.seed(119)
+  animated = do.call(
+    render_animation,
+    c(settings, list(times = c(5.5, 2, 5.5), shutter_offsets = c(-1, 1)))
+  )
+  expect_gt(mean(exposure[,, 1:3]), .001)
+  expect_equal(as.numeric(animated[[1]]), as.numeric(animated[[3]]))
+  expect_lt(mean(abs(animated[[1]][,, 1:3] - exposure[,, 1:3])), .005)
+  expect_gt(mean(abs(animated[[1]][,, 1:3] - animated[[2]][,, 1:3])), .001)
   settings$integrator_type = "metal"
   set.seed(119)
   device = suppressWarnings(do.call(

@@ -28,7 +28,7 @@ render_scene(
   lookfrom = c(0, 1, -10),
   lookat = c(0, 0, 0),
   camera_up = c(0, 1, 0),
-  aperture = 0.1,
+  aperture = NULL,
   clamp_value = Inf,
   filename = NA,
   backgroundhigh = "#80b4ff",
@@ -65,7 +65,9 @@ render_scene(
   timeline = NULL,
   fps = 30,
   shutter_offsets = NULL,
-  animation_motion_blur = c("full", "placement")
+  animation_motion_blur = c("full", "placement"),
+  f_number = NULL,
+  focal_length = NULL
 )
 }
 \arguments{
@@ -85,10 +87,19 @@ The total number of samples in this case will be the product of the two numbers.
 
 \item{camera_description_file}{Default `NA`. A photographic lens ID from \code{\link{camera_lenses_available}},
 a lens description file, or a profile from \code{\link{camera_lens}}
-(including optional reflections).}
+(including optional reflections). Glass IDs use a polynomial profile fitted
+once per session. Pass the original four-column file path for direct
+surface tracing. Explicit camera arguments replace individual settings
+on a stored camera and retain the remaining pose and lens settings.}
 
 \item{preview}{Default `interactive()`. Whether to display a real-time progressive preview of the render. Press ESC to cancel the render.
-If `deferred_render = TRUE`, the preview stays interactive until the final render is explicitly started.}
+If `deferred_render = TRUE`, the preview stays interactive until the final render is explicitly started.
+Lenses with \code{\link{lens_ghosts}()} enabled show reflections in the preview and in
+Shift+Enter snapshots. A deferred preview or paused timeline keeps refining
+reflections beyond the configured ghost sample count. Return keeps the
+samples collected in the deferred preview for the final render.
+Press G to hide them and pause ghost sampling. Press G again to resume.
+The final image follows the toggle. The saved lens profile stays unchanged.}
 
 \item{interactive}{Default `TRUE`. Enable camera and keyboard controls when the
 preview is open. See Interactive preview controls in Details.}
@@ -97,16 +108,19 @@ preview is open. See Interactive preview controls in Details.}
 updating the progressive preview until Return is pressed. Pressing Return toggles the full render in the
 same window; pressing Return again returns to deferred mode.}
 
-\item{denoise}{Default `TRUE`. Whether to de-noise the final image and preview images. Note, this requires
-the free Intel Open Image Denoise (OIDN) library be installed on your system. Pre-compiled binaries can be installed from
-ppenimagedenoise.org, as well as . Linking during rayrender installation is done by defining the environment variable
-OIDN_PATH (set it in the .Renviron file by calling `usethis::edit_r_environ()`) to the top-level directory for OIDN (the directory containing the "lib", "bin", and "include"
-directories) and re-installing this package from source.}
+\item{denoise}{Default `TRUE`. Denoise the scene in the preview and final image.
+Press N in the interactive preview to toggle denoising without restarting
+sampling. The final image uses the last setting. Lens ghosts have their own
+reconstruction and remain independent of this switch.
+Use \code{\link{has_denoiser}()} to check for Intel Open Image Denoise
+(OIDN) support. For a source installation, set \code{OIDN_PATH} in
+\file{.Renviron} to the OIDN directory containing \file{lib}, \file{bin}
+and \file{include}, then reinstall rayrender.}
 
 \item{camera_scale}{Default `1`. Amount to scale the camera up or down in size. Use this rather than scaling a
 scene.}
 
-\item{iso}{Default `100`. Camera exposure.}
+\item{iso}{Default `100`. ISO sensitivity. Doubling this value doubles linear exposure.}
 
 \item{auto_exposure}{Default `FALSE`. If `TRUE`, automatically adjust the exposure with
 `rayimage::render_exposure(auto = TRUE)`. If `preview = TRUE`, the preview window exposure
@@ -144,8 +158,9 @@ If `TRUE`, the background will be a gradient varying from `backgroundhigh` direc
 
 \item{camera_up}{Default `c(0,1,0)`. Vector indicating the "up" position of the camera.}
 
-\item{aperture}{Default `0.1`. Aperture of the camera. Smaller numbers will increase depth of field, causing
-less blurring in areas not in focus.}
+\item{aperture}{Default `NULL`. Stop diameter in mm for a photographic
+lens. Uses its saved opening or full aperture. A static perspective
+camera defaults to 0.1. Smaller apertures increase depth of field.}
 
 \item{clamp_value}{Default `Inf`. If a bright light or a reflective material is in the scene, occasionally
 there will be bright spots that will not go away even with a large number of samples. These
@@ -176,8 +191,10 @@ full frame-to-frame motion interval, `2` samples one-half, and `4` samples
 one-quarter. Higher values produce less motion blur. `Inf` disables temporal
 motion blur. This does not affect exposure or brightness.}
 
-\item{focal_distance}{Default `NULL`, automatically set to the `lookfrom-lookat` distance unless
-otherwise specified.}
+\item{focal_distance}{Default `NULL`. Uses the distance from `lookfrom` to
+`lookat` unless otherwise specified. A glass lens adjusts its film spacing to
+minimize the RMS radius of an on-axis point at this distance, at the chosen
+aperture. An anamorphic converter also adjusts its internal air gap.}
 
 \item{ortho_dimensions}{Default `c(1,1)`. Width and height of the orthographic camera, used when
 `fov = 0` or when the interactive viewer switches to orthographic projection.}
@@ -191,8 +208,11 @@ optimized formula by Jim Hejl and Richard Burgess-Dawson.}
 tone mapping. Use `FALSE` to disable glow, a positive number to adjust its
 strength, or a matrix to supply a custom kernel.}
 
-\item{parallel}{Default `TRUE`. If `FALSE`, it will use all available cores to render the image
-(or the number specified in `options("cores")` or `options("Ncpus")` if that option is not `NULL`).}
+\item{parallel}{Default `TRUE`. Use multiple CPU workers for rendering,
+including lens ghosts. Set the worker count with `options(cores = 8)`.
+If unset, rayrender uses `getOption("Ncpus")` or the detected core count.
+`FALSE` limits CPU rendering to one worker. Use `integrator_type = "nee"`
+to select the CPU even when Metal is available.}
 
 \item{bvh_type}{Default `"sah"`, "surface area heuristic". Method of building the bounding volume
 hierarchy used for scene objects and meshes. `"equal"` uses equal-count splits;
@@ -283,11 +303,11 @@ Zero-width intervals sample time plus the given offset.
 With explicit time, NULL resolves to c(0, 0), a frozen snapshot. Offsets are
 stored as frame-relative floats; absolute scene time remains double precision.
 Moving perspective, orthographic, and panoramic cameras sample all authored
-keys within the exposure. Physical cameras support authored playback and exact rigid
-exposure with constant aperture and focus. Varying physical optics support
-zero-width snapshots in preview and offline rendering. Each optics change
-prepares the complete lens and pupil bounds before display, which can make
-playback slow. Nonzero-width exposure with varying physical optics is rejected.
+keys within the exposure. A moving physical camera with constant
+optics samples the pose per ray. When focus, aperture, zoom or ISO
+changes during exposure, the offline renderer integrates up to eight
+timed optical configurations in linear light. Use a zero-width exposure
+for interactive playback of a focus pull.
 Explicit time rejects explicitly supplied legacy shutter controls.
 In explicit-time mode, physical lens cameras use unit exposure weighting;
 offsets select poses and ISO controls brightness. Legacy exposure weighting
@@ -303,6 +323,14 @@ accumulated temporal features. "placement" freezes internal model poses at
 frame time while retaining outer placement and other scene motion blur.
 Zero-width exposures and legacy timing are unchanged. Diagnostic `debug`
 channels retain frame-frozen internal poses and report this when requested.}
+
+\item{f_number}{Default `NULL`. Working f-number for a photographic lens,
+measured at infinity before front attachments. Use either this or
+`aperture`. A lower value requires a wider entrance pupil.}
+
+\item{focal_length}{Default `NULL`. Focal length in mm. The zoom ID moves
+its lens groups. Other glass designs scale uniformly. A motion track
+accepts one value per row for focal length, f-number and ISO.}
 }
 \value{
 A pathtraced image to the current device, or an image saved to a file. Invisibly returns the
@@ -321,7 +349,7 @@ W = Forward, S = Backward, A = Left, D = Right, Q = Up, Z = Down,
 Shift-W/Shift-S = Pitch Camera Forward/Back, Shift-A/Shift-D = Roll Camera Left/Right,
 E = 2x Speed (max 128), C = 0.5x Speed (min 1/128), Up Key = Zoom In (decrease FOV), Down Key = Zoom Out (increase FOV),
 Left Key = Decrease Aperture, Right Key = Increase Aperture, 1 = Decrease Focal Distance, 2 = Increase Focal Distance,
-3/4 = Rotate Environment Light,
+3/4 = Rotate Environment Light, G = Toggle Lens Ghosts, N = Toggle Scene Denoising,
 Right bracket/left bracket = Increase/Decrease Preview Exposure, Shift + right bracket/left bracket = Increase/Decrease shutter speed,
 Shift-Enter = Save Preview Snapshot, R = Reset Camera,
 Return = Toggle between deferred and final render if `deferred_render = TRUE`, TAB: Toggle Orbit Mode,
@@ -356,14 +384,16 @@ A long preview stall contributes at most 0.25 seconds of held movement per updat
 
 With \code{integrator_type = "nee"}, clicks select the first point where accumulated volume opacity
 reaches 15\%, or the first ordinary surface if reached sooner. Picking integrates extinction
-deterministically with a fixed shutter sample and a centered lens sample. Thin or empty regions
+deterministically with a fixed shutter sample. A fitted lens tries the center
+of the pupil first, then searches outward if the center is blocked. Thin or empty regions
 allow selection of surfaces behind them; invisible container faces are skipped. Clicking the
 background without reaching this opacity turns perspective and panoramic cameras toward that
 direction, preserving focal distance and orbit radius. Orthographic background clicks leave the
 view unchanged. Selected surface and volume points remain the orbit center when rotating.
 Right clicking preserves the focal distance until the next orbit movement.
-Some options aren't available for all cameras. When using a realistic camera,
-the aperture and field of view cannot be changed from their initial settings.
+Left clicking aims the lens at the selected point and focuses at its distance.
+A glass lens keeps its focal length and aperture during this adjustment.
+Left and right arrows change the stop and repeat the focus calculation.
 }
 
 \subsection{Rendering integrators}{

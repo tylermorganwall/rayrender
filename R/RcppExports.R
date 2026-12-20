@@ -85,8 +85,8 @@ fit_ghost_optics_rcpp <- function(glass, axis, coating_nm) {
     .Call(`_rayrender_fit_ghost_optics_rcpp`, glass, axis, coating_nm)
 }
 
-ghost_transfers_rcpp <- function(glass, spec, rays, pair, iris) {
-    .Call(`_rayrender_ghost_transfers_rcpp`, glass, spec, rays, pair, iris)
+ghost_transfers_rcpp <- function(glass, spec, rays, pair, iris, sensor = NULL) {
+    .Call(`_rayrender_ghost_transfers_rcpp`, glass, spec, rays, pair, iris, sensor)
 }
 
 render_animation_rcpp <- function(scene, camera_info, scene_info, render_info, camera_movement, start_frame, end_frame, filenames, post_process_frame, tonemap, bloom, write_image, transparent_background) {

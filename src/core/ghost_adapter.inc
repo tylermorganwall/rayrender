@@ -1,16 +1,30 @@
 // Compiled on the host and embedded into the Metal camera source.
-// Galilean 1.5x converter. Vertex positions in mm increase toward the sensor.
+// Galilean converter. Vertex positions in mm increase toward the sensor.
 RAY_ADAPTER_CODE(
 struct AdapterRay { float x,y,z, dx,dy,dz; };
-inline float adapter_vertex(int i) {
-  return i == 0 ? 0.f : i == 1 ? 2.f : i == 2 ? 26.6666667f : 32.6666667f;
+// Radii give focal lengths -2R and +2R*s. The air space plus
+// the two reduced glass thicknesses equal their signed sum at infinity.
+inline float converter_radius(float squeeze) {
+  // Keep the 43 mm rear cylinder within its 6 mm center thickness,
+  // and leave a positive air gap as the squeeze approaches unity.
+  float radius = squeeze < 1.1f ? 3.f/(squeeze-1) : 30.f;
+  return radius*squeeze < 42.f ? 42.f/squeeze : radius;
 }
-inline float adapter_radius(int i) { return i == 0 ? -30.f : i == 3 ? -45.f : 0.f; }
+inline float adapter_vertex(int i, float squeeze, float travel = 0.f) {
+  // The rear element stays 3 mm ahead of the objective. Moving the front
+  // element changes only the air gap between the two flat faces.
+  float last = 2*converter_radius(squeeze)*(squeeze-1) + 8.f/3 + travel;
+  return i == 0 ? 0.f : i == 1 ? 2.f : i == 2 ? last-6.f : last;
+}
+inline float adapter_radius(int i, float squeeze) {
+  float r = converter_radius(squeeze);
+  return i == 0 ? -r : i == 3 ? -r*squeeze : 0.f;
+}
 inline float adapter_diameter(int i) { return i < 2 ? 32.f : 43.f; }
-inline float adapter_length() { return adapter_vertex(3) + 3.f; }
-inline bool reverse_adapter(ADAPTER_THREAD AdapterRay &ray, int axis) {
+inline float adapter_length(float squeeze, float travel = 0.f) { return adapter_vertex(3,squeeze,travel) + 3.f; }
+inline bool reverse_adapter(ADAPTER_THREAD AdapterRay &ray, int axis, float squeeze, float travel) {
   for (int i = 3; i >= 0; --i) {
-    float radius = adapter_radius(i), z = adapter_vertex(i);
+    float radius = adapter_radius(i,squeeze), z = adapter_vertex(i,squeeze,travel);
     float t, nx = 0, ny = 0, nz = 1;
     if (ray.dz >= 0) return false;
     if (radius == 0) {

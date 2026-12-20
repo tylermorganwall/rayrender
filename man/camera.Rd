@@ -9,7 +9,7 @@ camera(
   lookat = c(0, 0, 0),
   camera_up = c(0, 1, 0),
   fov = 20,
-  aperture = 0.1,
+  aperture = NULL,
   focal_distance = NULL,
   ortho_dimensions = c(1, 1),
   motion = NULL,
@@ -25,7 +25,9 @@ camera(
   camera_motion_blur = FALSE,
   shutter_speed = 2,
   camera_flip_x = FALSE,
-  keyframes = NULL
+  keyframes = NULL,
+  f_number = NULL,
+  focal_length = NULL
 )
 }
 \arguments{
@@ -37,7 +39,9 @@ camera(
 
 \item{fov}{Default `20`. Field of view, in degrees.}
 
-\item{aperture}{Default `0.1`. Aperture of the camera.}
+\item{aperture}{Default `NULL`. Stop diameter in mm for a photographic
+lens. Uses its saved opening or full aperture. For a static perspective
+camera the default is 0.1. Supplied motion retains its own settings.}
 
 \item{focal_distance}{Default `NULL`. Focal distance. If `NULL`, this is the distance between `lookfrom` and `lookat`.}
 
@@ -57,11 +61,14 @@ Press Shift-L in the preview window to toggle the current path between open and 
 
 \item{camera_description_file}{Default `NA`. A photographic lens ID from \code{\link{camera_lenses_available}},
 a lens description file, or a profile from \code{\link{camera_lens}}
-(including optional reflections).}
+(including optional reflections). Glass IDs use a polynomial profile fitted
+once per session. Pass the original four-column file path for direct
+surface tracing. Explicit camera arguments replace individual settings
+on a stored camera and retain the remaining pose and lens settings.}
 
 \item{camera_scale}{Default `1`. Amount to scale a realistic camera.}
 
-\item{iso}{Default `100`. Camera exposure.}
+\item{iso}{Default `100`. ISO sensitivity. Doubling this value doubles linear exposure.}
 
 \item{film_size}{Default `22`. Film size in millimeters for realistic cameras.}
 
@@ -82,6 +89,14 @@ tracing. Useful for matching camera handedness in imported scenes.}
 \item{keyframes}{Default `NULL`. Editable keyframes from `get_saved_keyframes()`.
 Restored in interactive preview without changing the initial camera or sampled
 `motion`. Retains exposure and environment rotation along with camera geometry.}
+
+\item{f_number}{Default `NULL`. Working f-number for a photographic lens,
+measured at infinity before front attachments. Use either this or
+`aperture`. A lower value requires a wider entrance pupil.}
+
+\item{focal_length}{Default `NULL`. Focal length in mm. The zoom ID moves
+its lens groups. Other glass designs scale uniformly. A motion track
+accepts one value per row for focal length, f-number and ISO.}
 }
 \value{
 A `ray_camera` object.

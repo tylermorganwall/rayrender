@@ -257,8 +257,8 @@ BEGIN_RCPP
 END_RCPP
 }
 // ghost_transfers_rcpp
-Rcpp::NumericMatrix ghost_transfers_rcpp(Rcpp::NumericMatrix glass, Rcpp::List spec, Rcpp::NumericMatrix rays, int pair, double iris);
-RcppExport SEXP _rayrender_ghost_transfers_rcpp(SEXP glassSEXP, SEXP specSEXP, SEXP raysSEXP, SEXP pairSEXP, SEXP irisSEXP) {
+Rcpp::NumericMatrix ghost_transfers_rcpp(Rcpp::NumericMatrix glass, Rcpp::List spec, Rcpp::NumericMatrix rays, int pair, double iris, Rcpp::Nullable<Rcpp::NumericVector> sensor);
+RcppExport SEXP _rayrender_ghost_transfers_rcpp(SEXP glassSEXP, SEXP specSEXP, SEXP raysSEXP, SEXP pairSEXP, SEXP irisSEXP, SEXP sensorSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -267,7 +267,8 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type rays(raysSEXP);
     Rcpp::traits::input_parameter< int >::type pair(pairSEXP);
     Rcpp::traits::input_parameter< double >::type iris(irisSEXP);
-    rcpp_result_gen = Rcpp::wrap(ghost_transfers_rcpp(glass, spec, rays, pair, iris));
+    Rcpp::traits::input_parameter< Rcpp::Nullable<Rcpp::NumericVector> >::type sensor(sensorSEXP);
+    rcpp_result_gen = Rcpp::wrap(ghost_transfers_rcpp(glass, spec, rays, pair, iris, sensor));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -366,7 +367,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_rayrender_fit_polynomial_lens_rcpp", (DL_FUNC) &_rayrender_fit_polynomial_lens_rcpp, 3},
     {"_rayrender_compare_polynomial_lens_rcpp", (DL_FUNC) &_rayrender_compare_polynomial_lens_rcpp, 7},
     {"_rayrender_fit_ghost_optics_rcpp", (DL_FUNC) &_rayrender_fit_ghost_optics_rcpp, 3},
-    {"_rayrender_ghost_transfers_rcpp", (DL_FUNC) &_rayrender_ghost_transfers_rcpp, 5},
+    {"_rayrender_ghost_transfers_rcpp", (DL_FUNC) &_rayrender_ghost_transfers_rcpp, 6},
     {"_rayrender_render_animation_rcpp", (DL_FUNC) &_rayrender_render_animation_rcpp, 13},
     {"_rayrender_render_scene_rcpp", (DL_FUNC) &_rayrender_render_scene_rcpp, 4},
     {"_rayrender_usd_inspect_native", (DL_FUNC) &_rayrender_usd_inspect_native, 3},

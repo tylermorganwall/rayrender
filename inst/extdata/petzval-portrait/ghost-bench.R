@@ -1,5 +1,5 @@
 # Rscript inst/extdata/petzval-portrait/ghost-bench.R [output.png] [rays per path] [petzval|anamorphic]
-# A monochromatic optical bench for the adjacent Petzval prescription and an optional cylindrical adapter.
+# A monochromatic optical bench for the catalog Petzval and an optional cylindrical adapter.
 # Coordinates and distances are in mm, with +Z pointing toward the sensor.
 
 # Trace one specified sequence. "bounce" contains visit numbers, since the same
@@ -172,7 +172,12 @@ petzval_ghost_bench = function(
 
 if (sys.nframe() == 0L) {
   script = sub("^--file=", "", grep("^--file=", commandArgs(), value = TRUE))
-  prescription = file.path(dirname(normalizePath(script)), "petzval-85mm.lens")
+  prescription = file.path(
+    dirname(normalizePath(script)),
+    "..",
+    "lenses",
+    "petzval-85mm.lens"
+  )
   args = commandArgs(trailingOnly = TRUE)
   output = if (length(args)) args[1] else "petzval-ghosts.png"
   count = if (length(args) >= 2L) as.integer(args[2]) else 262144L

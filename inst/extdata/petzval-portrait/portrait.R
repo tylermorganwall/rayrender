@@ -74,18 +74,24 @@ petzval_portrait_scene = function() {
   for (i in seq_len(nrow(strands))) {
     scene = add_object(scene, christmas_light_strand(strands[i, ], i))
   }
+  # Use visible 5 cm bulbs for the key and rim lights. Divide each light's
+  # radiant intensity by its projected area to get the surface radiance.
+  bulb_radius = 0.025
+  projected_area = pi * bulb_radius^2
   scene |>
-    add_light(point_light(
-      c(-2.0, 3.3, 2.2),
-      color = "#FFE2BB",
-      intensity = 52,
-      name = "key"
+    add_object(sphere(
+      x = -2.0,
+      y = 3.3,
+      z = 2.2,
+      radius = bulb_radius,
+      material = light("#FFE2BB", intensity = 52 / projected_area)
     )) |>
-    add_light(point_light(
-      c(2.5, 3.2, -2),
-      color = "#DFE8BC",
-      intensity = 35,
-      name = "rim"
+    add_object(sphere(
+      x = 2.5,
+      y = 3.2,
+      z = -2,
+      radius = bulb_radius,
+      material = light("#DFE8BC", intensity = 35 / projected_area)
     ))
 }
 
@@ -206,8 +212,6 @@ render_petzval_portrait = function(
 }
 
 if (sys.nframe() == 0L) {
-  script = sub("^--file=", "", grep("^--file=", commandArgs(), value = TRUE))
-  lens = file.path(dirname(normalizePath(script)), "petzval-85mm.lens")
   args = commandArgs(trailingOnly = TRUE)
   output = if (length(args)) args[1] else "petzval-portrait.jpg"
   bokeh_scale = if (length(args) >= 2L) as.numeric(args[2]) else 2.6
@@ -219,7 +223,7 @@ if (sys.nframe() == 0L) {
     "-lights.",
     tools::file_ext(output)
   )
-  lens = camera_lens(lens, film_size = 55, focal_distance = 2.88)
+  lens = camera_lens("petzval", film_size = 55, focal_distance = 2.88)
   scene = petzval_portrait_scene()
   render_petzval_portrait(
     scene,

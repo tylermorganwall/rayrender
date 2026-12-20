@@ -1,11 +1,6 @@
 test_that("mixed deforming emitters refit selectively and keep light sampling current", {
   asset = animation_read_gltf(
-    system.file(
-      "animation",
-      "fixtures",
-      "deform-combined.glb",
-      package = "rayrender"
-    ),
+    deformation_fixture("combined", "glb"),
     material = light("white", intensity = 1),
     recalculate_normals = TRUE
   )

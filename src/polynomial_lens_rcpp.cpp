@@ -11,9 +11,7 @@ static float ReadIrisShape(const Rcpp::NumericMatrix &glass) {
   return float(shape);
 }
 
-std::shared_ptr<const PolynomialLens> ReadPolynomialLens(Rcpp::NumericMatrix descriptor) {
-  if (!descriptor.hasAttribute("polynomial_optics") && !descriptor.hasAttribute("pupil_optics"))
-    return nullptr;
+static FrontAttachment ReadFrontFilter(Rcpp::NumericMatrix descriptor) {
   FrontAttachment filter;
   auto &model = filter.model;
   if (descriptor.hasAttribute("split_diopter")) {
@@ -46,15 +44,85 @@ std::shared_ptr<const PolynomialLens> ReadPolynomialLens(Rcpp::NumericMatrix des
     filter.distance = s[5] / 1000;
   }
   if (model.kind != front::front_none) {
-    for (int i = 0; i < descriptor.nrow() - 1; ++i)
-      filter.frontFromRear += descriptor(i, 1) / 1000;
     // A concave front surface can protrude past its vertex at the rim.
     double radius = -descriptor(0, 0);
     if (radius > 0) {
       double rim = std::min(radius, descriptor(0, 3) / 2);
-      filter.frontFromRear += rim * rim / (radius + std::sqrt((radius-rim)*(radius+rim))) / 1000;
+      filter.rimOffset += rim * rim / (radius + std::sqrt((radius-rim)*(radius+rim))) / 1000;
     }
   }
+  return filter;
+}
+
+float ReadSqueeze(Rcpp::NumericMatrix descriptor) {
+  if (!descriptor.hasAttribute("adapter_squeeze")) return 1.5f;
+  float ratio = Rcpp::as<float>(descriptor.attr("adapter_squeeze"));
+  if (!(ratio > 1 && ratio <= 3)) Rcpp::stop("Invalid anamorphic squeeze.");
+  return ratio;
+}
+
+std::vector<LensMount> ReadLensStack(Rcpp::NumericMatrix descriptor) {
+  std::vector<LensMount> stack;
+  if (!descriptor.hasAttribute("adapter_stack")) return stack;
+  Rcpp::List list = descriptor.attr("adapter_stack");
+  for (int i=0; i<list.size(); ++i) {
+    Rcpp::List item = list[i];
+    Rcpp::NumericMatrix carrier(1,4);
+    // The next ideal plate clears the entire preceding entrance rim.
+    if (stack.empty()) {
+      carrier(0,0) = descriptor(0,0);
+      carrier(0,3) = descriptor(0,3);
+    } else {
+      const auto &last = stack.back();
+      carrier(0,0) = last.axis ? ghost::adapter_radius(0,last.squeeze) : last.glass.front;
+      carrier(0,3) = last.axis ? ghost::adapter_diameter(0) : 2*last.glass.radius;
+    }
+    for (auto key : {"front_glass","split_diopter","front_optic","adapter_squeeze"})
+      if (item.containsElementNamed(key)) carrier.attr(key) = item[key];
+    LensMount m;
+    if (item.containsElementNamed("adapter_axis")) m.axis = Rcpp::as<int>(item["adapter_axis"]);
+    m.squeeze = ReadSqueeze(carrier);
+    m.glass = GhostOptics::ReadAttachment(carrier);
+    m.ideal = ReadFrontFilter(carrier);
+    if (m.axis < 0 || m.axis > 2 ||
+        (m.axis!=0) + (m.glass.index!=0) + (m.ideal.model.kind!=0) != 1)
+      Rcpp::stop("Invalid optical attachment in stack.");
+    stack.push_back(m);
+  }
+  return stack;
+}
+
+static LensIris ReadLensIris(Rcpp::NumericMatrix d) {
+  LensIris iris;
+  auto &m = iris.model;
+  m.shape = ReadIrisShape(d);
+  if (d.ncol() != 4) Rcpp::stop("Invalid lens dimensions.");
+  for (int i=0; i<d.nrow(); ++i)
+    if (d(i,0)==0) m.fullRadius = .0005f*d(i,3);
+  if (d.hasAttribute("iris_controls")) {
+    Rcpp::NumericVector a = d.attr("iris_controls");
+    if (a.size()!=10) Rcpp::stop("Invalid aperture controls.");
+    for (double x:a) if (!std::isfinite(float(x))) Rcpp::stop("Nonfinite iris setting.");
+    m.cs=a[0]; m.sn=a[1]; m.curve=a[2]; m.obstruction=a[3]; m.apodization=a[4]; m.vignette=a[5];
+    iris.film = pupil::film_basis(a[6],a[7],a[8],a[9]);
+  }
+  if (d.hasAttribute("iris_mask")) {
+    Rcpp::NumericMatrix a = d.attr("iris_mask");
+    if (a.size()==0 || a.size()>INT_MAX) Rcpp::stop("Invalid aperture mask dimensions.");
+    m.width=a.nrow(); m.height=a.ncol();
+    iris.pixels.resize((a.size()+3)/4);
+    for (int i=0; i<a.size(); ++i) {
+      if (!(a[i]>=0 && a[i]<=1)) Rcpp::stop("Invalid aperture mask transmission.");
+      iris.pixels[i/4][i%4]=a[i];
+    }
+  }
+  return iris;
+}
+
+std::shared_ptr<const PolynomialLens> ReadPolynomialLens(Rcpp::NumericMatrix descriptor) {
+  if (!descriptor.hasAttribute("polynomial_optics") && !descriptor.hasAttribute("pupil_optics"))
+    return nullptr;
+  FrontAttachment filter = ReadFrontFilter(descriptor);
   if (descriptor.hasAttribute("pupil_optics")) {
     Rcpp::NumericVector settings = descriptor.attr("pupil_optics");
     if (settings.size() != 12 || descriptor.nrow() != 1 || descriptor.ncol() != 4 ||
@@ -70,8 +138,13 @@ std::shared_ptr<const PolynomialLens> ReadPolynomialLens(Rcpp::NumericMatrix des
     // A tilted pupil extends in front of its central vertex. Place the
     // attachment beyond the foremost rim even at zero specified clearance.
     double tilt = std::hypot(model.tiltX, model.tiltY);
-    filter.frontFromRear = .0005 * descriptor(0, 3) * tilt / std::hypot(1., tilt);
-    return std::make_shared<const PolynomialLens>(model, filter);
+    filter.rimOffset = .0005 * descriptor(0, 3) * tilt / std::hypot(1., tilt);
+    auto lens = std::make_shared<PolynomialLens>(model,filter);
+    lens->iris = ReadLensIris(descriptor);
+    lens->stack = ReadLensStack(descriptor);
+    if (filter.model.kind) lens->stack.push_back({filter});
+    else if (!lens->stack.empty()) lens->stack.front().ideal.rimOffset = filter.rimOffset;
+    return lens;
   }
   Rcpp::NumericMatrix input = descriptor.attr("polynomial_optics");
   if (input.ncol() != 4 || input.nrow() < PolynomialLens::firstCoefficient ||
@@ -82,10 +155,12 @@ std::shared_ptr<const PolynomialLens> ReadPolynomialLens(Rcpp::NumericMatrix des
     for (int i = 0; i < input.nrow(); ++i)
       data[i][j] = input(i, j);
   auto lens = std::make_shared<PolynomialLens>(std::move(data), filter);
-  lens->irisShape = ReadIrisShape(descriptor);
+  lens->iris = ReadLensIris(descriptor);
+  lens->stack = ReadLensStack(descriptor);
+  lens->squeeze = ReadSqueeze(descriptor);
   lens->glassAdapter = GhostOptics::ReadAttachment(descriptor);
   if (descriptor.hasAttribute("ghost_optics")) {
-    lens->ghosts = GhostOptics::Read(descriptor, descriptor.attr("ghost_optics"), lens->irisShape);
+    lens->ghosts = GhostOptics::Read(descriptor, descriptor.attr("ghost_optics"), lens->iris);
     // Older descriptors stored the assembly orientation only in the ghost fit.
     lens->adapterAxis = lens->ghosts->Axis();
   }
@@ -94,6 +169,9 @@ std::shared_ptr<const PolynomialLens> ReadPolynomialLens(Rcpp::NumericMatrix des
     if (axis < 0 || axis > 2 || (lens->ghosts && axis != lens->ghosts->Axis()))
       Rcpp::stop("Invalid or inconsistent lens adapter axis.");
     lens->adapterAxis = axis;
+  }
+  if (lens->adapterAxis || lens->glassAdapter.index || filter.model.kind) {
+    lens->stack.push_back({filter,lens->glassAdapter,lens->adapterAxis,lens->squeeze});
   }
   return lens;
 }
@@ -177,8 +255,16 @@ Rcpp::List fit_ghost_optics_rcpp(Rcpp::NumericMatrix glass, int axis, Rcpp::Nume
 
 // [[Rcpp::export]]
 Rcpp::NumericMatrix ghost_transfers_rcpp(Rcpp::NumericMatrix glass, Rcpp::List spec,
-                                         Rcpp::NumericMatrix rays, int pair, double iris) {
-  auto model = GhostOptics::Read(glass, spec, ReadIrisShape(glass));
+                                         Rcpp::NumericMatrix rays, int pair, double iris,
+                                         Rcpp::Nullable<Rcpp::NumericVector> sensor = R_NilValue) {
+  GhostOptics::Sensor film{};
+  if (sensor.isNotNull()) {
+    Rcpp::NumericVector dims(sensor);
+    if (dims.size() != 3 || !(dims[0] > 0 && dims[1] > 0 && dims[2] > 0))
+      Rcpp::stop("Expected rear spacing, sensor width and height in mm.");
+    film = {dims[0], dims[1], dims[2]};
+  }
+  auto model = GhostOptics::Read(glass, spec, ReadLensIris(glass));
   if (rays.ncol() != 4 || pair < 1 || size_t(pair) > model->PairCount())
     Rcpp::stop("Invalid ghost ray probe.");
   Rcpp::NumericMatrix result(rays.nrow(), 11);
@@ -186,7 +272,7 @@ Rcpp::NumericMatrix ghost_transfers_rcpp(Rcpp::NumericMatrix glass, Rcpp::List s
     GhostOptics::Input input{rays(i,0),rays(i,1),rays(i,2),rays(i,3)};
     GhostOptics::Output out{};
     bool fitted=false;
-    result(i,0)=model->Transfer(pair-1,input,iris,out,fitted);
+    result(i,0)=model->Transfer(pair-1,input,iris,out,fitted, sensor.isNull() ? nullptr : &film);
     result(i,1)=fitted;
     for (int c=0;c<9;++c) result(i,c+2)=out[c];
   }

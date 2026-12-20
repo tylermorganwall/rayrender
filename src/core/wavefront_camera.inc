@@ -1,6 +1,8 @@
+"\n#define IRIS_MAP device const float4 *\n"
 #define RAY_PUPIL_CODE(...) #__VA_ARGS__
 #include "pupil_ray.inc"
 #undef RAY_PUPIL_CODE
+"\n#undef IRIS_MAP\n"
 "\n#define ADAPTER_THREAD thread\n"
 #define RAY_ADAPTER_CODE(...) #__VA_ARGS__
 #include "ghost_adapter.inc"
@@ -30,6 +32,31 @@ void apply_front_attachment(device const float4 *records, thread float3 &o, thre
     d.xy = float2(out.dx, out.dy);
   }
 }
+bool apply_mounts(device const float4 *filter, int count, thread float3 &o, thread float3 &d) {
+  for (int i=0; i<count; ++i,filter+=6) {
+    float4 info = filter[1];
+    if (info.y != 0) {
+      float mm = info.z, front = info.x;
+      d = normalize(d);
+      AdapterRay a{o.x/mm,o.y/mm,(front-o.z)/mm,d.x,d.y,-d.z};
+      if (!reverse_adapter(a,int(info.y),info.w,filter[3].z)) return false;
+      o = float3(a.x*mm,a.y*mm,front-a.z*mm);
+      d = float3(a.dx,a.dy,-a.dz);
+    }
+    if (filter[3].y > 0) {
+      float4 a = filter[4], b = filter[5];
+      GlassAttachment g{a.x,a.y,a.z,a.w,b.x,filter[3].y,int(b.y),b.z,b.w};
+      float apex = info.x, mm = info.z;
+      d = normalize(d);
+      GlassRay r{o.x/mm,o.y/mm,(apex-o.z)/mm,d.x,d.y,-d.z};
+      if (!reverse_glass(g,r)) return false;
+      o = float3(r.x*mm,r.y*mm,apex-r.z*mm);
+      d = float3(r.dx,r.dy,-r.dz);
+    }
+    apply_front_attachment(filter, o, d);
+  }
+  return true;
+}
 float4 camera_slerp(float t, float4 a, float4 b) {
   float cosine = dot(a, b);
   if (cosine < 0) {
@@ -44,13 +71,14 @@ float4 camera_slerp(float t, float4 a, float4 b) {
 float3 camera_rotate(float4 q, float3 v) { return v + 2 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
 // Version-1 polynomial_lens.h profile. A validated cell stores ten pairs
 // of coefficients for exit position/direction and both stop coordinates.
-int polynomial_camera_ray(device const float4 *profile, float scale, float stop_radius, float shape,
+int polynomial_camera_ray(device const float4 *profile, float scale, float stop_radius, IrisModel iris,
+                          device const float4 *map, thread float &transmission,
                           float3 film, float3 rear, thread float3 &o, thread float3 &d) {
   if (stop_radius < 0) return -1;
   constexpr int fields=32, columns=12, rows=6;
   float4 meta = profile[0];
   float2 p = rear.xy / scale;
-  float2 ref = p + (film.xy - rear.xy) * (meta.x / rear.z);
+  float2 ref = p + (film.xy - rear.xy) * (meta.x / (rear.z - film.z));
   float radius = length(ref), field = radius * fields / meta.y;
   if (!(field >= 0 && field < fields)) return -1;
   int f = int(field);
@@ -73,10 +101,11 @@ int polynomial_camera_ray(device const float4 *profile, float scale, float stop_
   float stop = length(float2(origin.w,direction.w));
   if (stop > stop_radius + cell.y) return 0;
   if (stop >= stop_radius - cell.y) return -1;
-  if (shape != 0) {
+  if (iris.shape != 0 || iris.width || iris.obstruction != 0 || iris.apodization != 0 || iris.vignette != 0) {
     float mask = fitted_pupil_mask(origin.w, direction.w, tangent, cs.x, cs.y,
-                                   stop_radius, shape, cell.y);
+                                   stop_radius, iris, map, cell.y);
     if (mask <= 0) return int(mask);
+    transmission = mask;
   }
   if (tangent < 0) {origin.y=-origin.y; direction.y=-direction.y;}
   o = scale*float3(cs.x*origin.x-cs.y*origin.y, cs.y*origin.x+cs.x*origin.y, origin.z);
@@ -165,18 +194,35 @@ float camera_ray(Camera c, float2 film, float2 lens_sample, float time, device c
   // The native integrator passes (1-u,1-v) to physical lens cameras.
   film = 1 - film;
   float3 point = float3((1 - 2 * film.x) * c.lens.x, (2 * film.y - 1) * c.lens.y, 0);
+  device const float4 *header = data+c.elements+c.pupils;
+  IrisModel iris = {0,1,0,0,0,0,0,1,0,0};
+  int count = 0;
+  float3 sensorNormal = float3(0,0,1);
+  device const float4 *mounts = header;
+  if (c.polynomial.x != 0) {
+    float4 q = header[0], v = header[1], info = header[2];
+    iris = IrisModel{q.x,q.y,q.z,q.w,v.x,v.y,v.z,v.w,int(info.x),int(info.y)};
+    count = int(info.z);
+    mounts += c.polynomial.x < 0 ? 10 : 6;
+  }
+  device const float4 *map = mounts+6*count;
   if (c.polynomial.x < 0) {
-    device const float4 *filter = data + c.elements + c.pupils;
-    float4 a = filter[4], b = filter[5], movement = filter[6], geometry = filter[7];
+    float4 a = header[6], b = header[7], movement = header[8], geometry = header[9];
     PupilModel model = {a.x,a.y,a.z,a.w,b.x,b.y,b.z,b.w,movement.x,movement.y,movement.z,movement.w};
     PupilRay ray = sample_camera_pupil(model, point.x, point.y, c.lens.z, lens_sample.x, lens_sample.y,
-                                       geometry.x, c.lens.w, geometry.y, geometry.z);
+                                       geometry.x, c.lens.w, geometry.y, geometry.z, iris, map);
     if (!(ray.weight > 0)) return 0;
     float3 o(ray.ox,ray.oy,ray.oz), d(ray.dx,ray.dy,ray.dz);
-    apply_front_attachment(filter,o,d);
+    if (!apply_mounts(mounts,count,o,d)) return 0;
     origin = center + right*o.x + up*o.y + forward*o.z;
     direction = normalize(right*d.x + up*d.y + forward*d.z);
     return ray.weight * (c.simple_weighting ? c.lens.w*c.lens.w/(pi*geometry.y*geometry.y) : c.exposure_weight);
+  }
+  if (c.polynomial.x > 0) {
+    float4 basis = header[3], more = header[4];
+    sensorNormal = more.yzw;
+    point = point.x*float3(basis.x,0,basis.y)+point.y*float3(basis.zw,more.x)-header[5].xyz;
+    if (point.z >= c.lens.w) return 0;
   }
   float radius = length(point.xy);
   uint pupil = min(c.pupils - 1, uint(radius / (c.lens.z * .5f) * c.pupils));
@@ -204,14 +250,16 @@ float camera_ray(Camera c, float2 film, float2 lens_sample, float time, device c
   // Camera and lens coordinates differ by their Z orientation.
   float3 o = point;
   int fit = -1;
-  float shape = 0;
+  float transmission = 1;
+  float sensorCos = dot(d,sensorNormal);
+  if (sensorCos <= 0) return 0;
   if (c.polynomial.x > 0) {
-    shape = data[c.elements + c.pupils + 3].z;
     fit = polynomial_camera_ray(data + uint(c.polynomial.x), c.polynomial.y, c.polynomial.z,
-                                shape, point,rear,o,d);
+                                iris, map, transmission, point,rear,o,d);
   }
   if (fit == 0) return 0;
   if (fit < 0) {
+    o.z = -o.z;
     d.z = -d.z;
     float z = 0;
     for (int i = int(c.elements) - 1; i >= 0; --i) {
@@ -242,8 +290,11 @@ float camera_ray(Camera c, float2 film, float2 lens_sample, float time, device c
       o += t * d;
       if (dot(o.xy, o.xy) > element.w * element.w)
         return 0;
-      if (element.x == 0 && shape != 0 && !pupil_mask(o.x/element.w, o.y/element.w, shape))
-        return 0;
+      if (element.x == 0 && c.polynomial.x > 0) {
+        transmission *= glass_iris(iris,map,o.x/c.polynomial.y,o.y/c.polynomial.y,
+                                    element.w/c.polynomial.y,-d.x/d.z,-d.y/d.z);
+        if (transmission <= 0) return 0;
+      }
       if (element.x != 0) {
         float eta = (i > 0 && data[i - 1].z != 0 ? data[i - 1].z : 1) / element.z;
         float cos_i = dot(normal, -d);
@@ -261,34 +312,12 @@ float camera_ray(Camera c, float2 film, float2 lens_sample, float time, device c
     o.z = -o.z;
     d.z = -d.z;
   }
-  if (c.polynomial.x > 0) {
-    device const float4 *filter = data + c.elements + c.pupils;
-    float4 info = filter[1];
-    if (info.y != 0) {
-      float mm = info.z, front = info.w;
-      d = normalize(d);
-      AdapterRay a{o.x/mm,o.y/mm,(front-o.z)/mm,d.x,d.y,-d.z};
-      if (!reverse_adapter(a,int(info.y))) return 0;
-      o = float3(a.x*mm,a.y*mm,front-a.z*mm);
-      d = float3(a.dx,a.dy,-a.dz);
-    }
-    if (filter[3].y > 0) {
-      float4 a = filter[4], b = filter[5];
-      GlassAttachment g{a.x,a.y,a.z,a.w,b.x,filter[3].y,int(b.y),b.z,b.w};
-      float apex = filter[6].x, mm = info.z;
-      d = normalize(d);
-      GlassRay r{o.x/mm,o.y/mm,(apex-o.z)/mm,d.x,d.y,-d.z};
-      if (!reverse_glass(g,r)) return 0;
-      o = float3(r.x*mm,r.y*mm,apex-r.z*mm);
-      d = float3(r.dx,r.dy,-r.dz);
-    }
-    apply_front_attachment(filter, o, d);
-  }
+  if (!apply_mounts(mounts,count,o,d)) return 0;
   origin = center + right * o.x + up * o.y + forward * o.z;
   direction = normalize(right * d.x + up * d.y + forward * d.z);
   float4 first = data[c.elements];
-  return pow(cosine, 4.f) * area *
+  return transmission * cosine*cosine*cosine*sensorCos * area *
          (c.simple_weighting ? 1 / ((first.z - first.x) * (first.w - first.y))
-                             : c.exposure_weight / (c.lens.w * c.lens.w));
+                             : c.exposure_weight / ((c.lens.w-point.z)*(c.lens.w-point.z)));
 }
 )MSL"

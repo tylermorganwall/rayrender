@@ -1,23 +1,3 @@
-deformation_fixture = function(name, extension = "gltf") {
-  path = system.file(
-    "animation",
-    "fixtures",
-    paste0("deform-", name, ".", extension),
-    package = "rayrender"
-  )
-  if (!nzchar(path)) {
-    path = file.path(
-      "..",
-      "..",
-      "inst",
-      "animation",
-      "fixtures",
-      paste0("deform-", name, ".", extension)
-    )
-  }
-  path
-}
-
 test_that("native skin and morph positions use the correct spaces and all influence sets", {
   for (extension in c("gltf", "glb")) {
     for (kind in c("skin", "morph", "combined")) {

@@ -10,7 +10,10 @@ camera_lenses_available()
 A data frame with the lens ID, design name, nominal focal length,
 example film diagonal, full-open stop diameter (all lengths in mm), and
 source file relative to the package's \code{extdata} directory, model, family,
-visual description and reference. Creative IDs work directly as
+visual description, reference and full-open f-number of the objective.
+For glass this f-number uses the paraxial entrance pupil at infinity.
+The physical stop diameter can differ from the entrance pupil diameter.
+All IDs work directly as
 \code{camera_description_file}. Set the aperture shape on any catalog model
 with \code{\link[=lens_pupil]{lens_pupil()}} or enable reflections on glass with \code{\link[=lens_ghosts]{lens_ghosts()}}. Mount a
 front attachment with the \code{adapter} argument of \code{\link[=camera_lens]{camera_lens()}}.
@@ -19,22 +22,21 @@ front attachment with the \code{adapter} argument of \code{\link[=camera_lens]{c
 Choose a glass or analytic pupil model for \code{\link[=camera_lens]{camera_lens()}}.
 }
 \details{
-The \code{petzval-portrait} folder under the installed package's
-\code{extdata} directory contains the rendered lens gallery and the
-\code{lens-gallery.R} script that recreates it. The gallery records each
-shot's focus distance, film size, stop diameter and exposure. The
-\code{creative-gallery.R} script renders the creative catalog, including the
-split-field Petzval. The \code{bokeh-chart.R} script isolates the highlights
-for each analytic pupil. For the illustrated bokeh, supply the catalog
-\code{aperture} and \code{film_size} to \code{\link[=render_scene]{render_scene()}}.
-The reflex model has a fixed central obstruction. Open \code{focus-pulls.mp4}
-in the same folder for a four-up comparison of every lens. Run
-\code{focus-pulls.R} to render individual MP4s and a synchronized player.
-The script uses FFmpeg to encode the clips.
+The catalog, prescriptions, fitted profiles and pupil models are
+installed together under \code{extdata/lenses}. See
+\code{vignette("lens-adapters", package = "rayrender")} for a portrait
+and optical diagram for each lens. For the illustrated bokeh, supply the catalog
+\code{film_size} to \code{\link[=render_scene]{render_scene()}}. The opening defaults to the lens setting.
+Supply \code{f_number} to stop down. Raw prescription paths in the \code{file}
+column retain surface tracing when passed as explicit file paths.
+The reflex model has a fixed central obstruction.
 }
 \examples{
 # Find the stop diameter for a wide-open portrait with the fast normal lens.
 subset(camera_lenses_available(), lens == "fast-normal")
 # Compare the source prescriptions and visual references for the swirl presets.
 subset(camera_lenses_available(), family == "Swirl", c(lens, look, reference))
+# Locate the original Petzval prescription for surface tracing.
+catalog = camera_lenses_available()
+system.file("extdata", catalog$file[catalog$lens == "petzval"], package = "rayrender")
 }

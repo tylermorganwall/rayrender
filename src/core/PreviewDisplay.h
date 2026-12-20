@@ -17,6 +17,7 @@
 #include "../hitables/hitable.h"
 
 class VolumeScene;
+class GhostPass;
 
 struct PreviewTextOverlay {
   point3f anchor;
@@ -151,6 +152,12 @@ public:
                                 RayMatrix& rgb,
                                 size_t ns);
   void ResetPreviewExposure();
+  void ResetPreviewFilm();
+  void UpdateGhosts(bool finish);
+  void ToggleGhosts();
+  void ToggleDenoising();
+  RayMatrix& PreviewColor(adaptive_sampler& film) const;
+  GhostPass *ghosts = nullptr;
   Float ApplyPreviewExposure(Float value, Float sample_count) const;
   void IncreasePreviewExposure();
   void DecreasePreviewExposure();
@@ -234,6 +241,8 @@ public:
   XEvent e;
   Float speed;
   bool orbit;
+  bool ghost_key_down = false;
+  bool denoise_key_down = false;
   int s;
 #endif
   unsigned int width;
@@ -289,6 +298,11 @@ public:
   std::vector<PreviewLineOverlay> line_overlays;
 
 private:
+  // Linear radiance per pixel, independent of primary sample counts and OIDN.
+  RayMatrix ghost_preview;
+  bool HasGhostPreview() const;
+  Float PreviewChannel(const RayMatrix &rgb, unsigned int x, unsigned int y,
+                       unsigned int c, Float count) const;
   bool SelectCameraProjection(Float fov);
   std::unique_ptr<RayCamera>* interactive_camera_owner = nullptr;
   std::unique_ptr<RayCamera> alternate_camera;

@@ -1,5 +1,7 @@
 # Animation examples
 
+Run the examples from the repository root with rayrender installed.
+
 For visual demonstrations with modeled geometry, use the
 [Blender cycle generators](blender/README.md): a feathered bird, a pulsing
 jellyfish, and a walking cycle using a supplied character rig. They produce
@@ -15,7 +17,7 @@ After generating the GLBs as described in [the Blender README](blender/README.md
 
 ```r
 library(rayrender)
-source(system.file("animation", "blender-models.R", package = "rayrender"))
+source("inst/animation/blender-models.R")
 assets = path.expand("~/Desktop/3dmodels/rayrender-cycles")
 
 # A native morph snapshot at an absolute scene time, with an authored camera.
@@ -71,8 +73,8 @@ renders nonmonotonic requested times with a static camera and checks that
 repeating a time reproduces the same frame. Both run without external assets:
 
 ```r
-source(system.file("animation", "primitive-path.R", package = "rayrender"))
-source(system.file("animation", "offline-times.R", package = "rayrender"))
+source("inst/animation/primitive-path.R")
+source("inst/animation/offline-times.R")
 ```
 
 ## Original rigid animation example
@@ -83,7 +85,7 @@ The geometry and motion are original; no external model or texture is required.
 
 ```r
 library(rayrender)
-source(system.file("animation", "rigid-birds.R", package = "rayrender"))
+source("inst/animation/rigid-birds.R")
 birds = rigid_birds_scene()
 animation_list_clips(birds$asset)
 animation_model_pose(birds$first, c(2, .4, 2))
@@ -105,11 +107,11 @@ Positions and clip clocks use seconds. Changing preview speed does not change
 the authored clip clocks or shutter duration. Zero-width exposures are snapshots;
 `shutter_offsets = c(-.05, .05)` blurs outer placement with a frozen internal pose.
 
-`imported-models.R` uses the original local glTF/GLB fixtures through animation_read_gltf():
+`imported-models.R` reads the bundled glTF example with `animation_read_gltf()`.
 
 ```r
 library(rayrender)
-source(system.file("animation", "imported-models.R", package = "rayrender"))
+source("inst/animation/imported-models.R")
 scene = imported_models_scene()
 frames = render_animation(scene, times = c(1, .25, 2, .25),
   width = 320, height = 240, samples = 32, preview = FALSE,
@@ -152,13 +154,13 @@ walking pose stays fixed within that frame. It writes 12 PNG frames and a
 sharp/blurred comparison without modifying the source model.
 
 ```sh
-Rscript /path/to/rayrender/inst/animation/frozen-model-blur.R /path/to/rayrender-cycles output-directory
+Rscript inst/animation/frozen-model-blur.R /path/to/rayrender-cycles output-directory
 ```
 
 For interactive seeking with the same nonzero exposure:
 
 ```r
-source(system.file("animation", "frozen-model-blur.R", package = "rayrender"))
+source("inst/animation/frozen-model-blur.R")
 scene = frozen_model_blur_scene("/path/to/rayrender-cycles")
 if (interactive()) {
   render_scene(scene, time = 0, timeline = c(0, 2),

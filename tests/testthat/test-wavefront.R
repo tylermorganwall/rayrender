@@ -1,7 +1,7 @@
 # Render comparisons exercise the public scene compiler and complete GPU queue
 # pipeline, including reconstruction and film accumulation. No exact-noise
 # comparison is expected between two independent sampling implementations.
-test_that("Metal fallback preserves the existing CPU result", {
+test_that("Metal fallback for stratified sampling preserves the CPU result", {
   scene = cube(material = diffuse(noise = 2))
   render = function(backend) {
     set.seed(729)
@@ -10,7 +10,8 @@ test_that("Metal fallback preserves the existing CPU result", {
       integrator_type = backend,
       width = 8,
       height = 8,
-      samples = 2,
+      samples = 4,
+      sample_method = "stratified",
       preview = FALSE,
       plot_scene = FALSE,
       progress = FALSE,
@@ -21,7 +22,7 @@ test_that("Metal fallback preserves the existing CPU result", {
     )
   }
   cpu = render('nee')
-  expect_warning(gpu <- render('metal'), 'procedural.*CPU NEE')
+  expect_warning(gpu <- render('metal'), 'stratified sampling.*CPU NEE')
   expect_false(attr(gpu, 'wavefront')$used)
   expect_identical(as.numeric(gpu), as.numeric(cpu))
 })

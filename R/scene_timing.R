@@ -156,18 +156,13 @@ camera_at_scene_times = function(camera, times, fps, shutter_offsets) {
       call. = FALSE
     )
   }
-  if (
-    nrow(motion) > 1L &&
-      shutter_offsets[1] != shutter_offsets[2] &&
-      any(motion$fov < 0) &&
-      (any(motion$aperture != motion$aperture[1]) ||
-        any(motion$focal != motion$focal[1]))
-  ) {
-    stop(
-      "Physical-camera exposure requires constant aperture and focus; use zero-width snapshots for varying optics.",
-      call. = FALSE
-    )
-  }
+  optics = intersect(
+    c("aperture", "focal", "focal_length", "f_number", "iso"),
+    names(motion)
+  )
+  camera$variable_exposure = shutter_offsets[1] != shutter_offsets[2] &&
+    any(motion$fov < 0) &&
+    any(vapply(motion[optics], function(x) any(x != x[1]), logical(1)))
   # Keep the authored rows for native timeline sampling. Copies own ordinary R
   # data; the sampled output rows must not replace the source of later seeks.
   camera$authored_motion = motion
@@ -195,7 +190,7 @@ camera_at_scene_times = function(camera, times, fps, shutter_offsets) {
     ifelse(fov < 0, -1L, ifelse(fov == 0, 0L, ifelse(fov == 360, 360L, 1L)))
   }
   fraction[type(motion$fov[index]) != type(motion$fov[next_index])] = 0
-  for (name in ray_camera_motion_columns()) {
+  for (name in union(ray_camera_motion_columns(), optics)) {
     active = which(fraction > 0)
     sampled[[name]][active] = motion[[name]][index[active]] *
       (1 - fraction[active]) +
