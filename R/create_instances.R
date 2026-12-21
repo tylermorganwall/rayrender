@@ -91,9 +91,8 @@
 #' dev.off()
 #' image_array = png::readPNG(tempfileplot)
 #'
-#' # Note that if a instanced scene has importance sampled lights and there are many instances,
-#' # it will be slow to render.
-#' generate_cornell(importance_sample=FALSE) |>
+#' # CPU NEE uses the light BVH to select among the nine ceiling lights.
+#' generate_cornell() |>
 #'   add_object(ellipsoid(x = 555 / 2, y = 100, z = 555 / 2, a = 50, b = 100, c = 50,
 #'              material = metal(color = "lightblue"))) |>
 #'   add_object(cube(x = 100, y = 130 / 2, z = 200, xwidth = 130,
@@ -111,7 +110,7 @@
 #'   create_instances(x = expand.grid(x = seq(-1, 1, by = 1) * 570 - 555 / 2,
 #'                                    y = seq(-1, 1, by = 1) * 570 - 555 / 2,
 #'                                    z = 0)) |>
-#'   render_scene(lookfrom = c(0, 0, -800) * 3, fov = 40,
+#'   render_scene(lookfrom = c(0, 0, -800) * 3, fov = 40, integrator_type = "nee",
 #'                samples = 16, sample_method = "sobol_blue",
 #'                parallel = TRUE, width = 800, height = 800)
 create_instances = function(

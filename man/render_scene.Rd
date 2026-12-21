@@ -83,8 +83,9 @@ projections. If this value is `360`, a 360 degree environment image will be rend
 vector and the `sample_method` is `stratified`, this will control the number of strata in each dimension.
 The total number of samples in this case will be the product of the two numbers.}
 
-\item{camera_description_file}{Default `NA`. Filename of a camera description file for rendering with
-a realistic camera. Several camera files are built-in: `"50mm"`,`"wide"`,`"fisheye"`, and `"telephoto"`.}
+\item{camera_description_file}{Default `NA`. A photographic lens ID from \code{\link{camera_lenses_available}},
+a lens description file, or a profile from \code{\link{camera_lens}}
+(including optional reflections).}
 
 \item{preview}{Default `interactive()`. Whether to display a real-time progressive preview of the render. Press ESC to cancel the render.
 If `deferred_render = TRUE`, the preview stays interactive until the final render is explicitly started.}
@@ -186,12 +187,9 @@ otherwise specified.}
 gamma adjustment. `uncharted` uses the mapping developed for Uncharted 2 by John Hable. `hbd` uses an
 optimized formula by Jim Hejl and Richard Burgess-Dawson.}
 
-\item{bloom}{Default `TRUE`. Set to `FALSE` to get the raw, pathtraced image. Otherwise,
-this performs a convolution of the HDR image of the scene with a sharp, long-tailed
-exponential kernel, which does not visibly affect dimly pixels, but does result in emitters light
-slightly bleeding into adjacent pixels. This provides an antialiasing effect for lights, even when
-tonemapping the image. Pass in a matrix to specify the convolution kernel manually, or a positive number
-to control the intensity of the bloom (higher number = more bloom).}
+\item{bloom}{Default `TRUE`. Apply an exponential glow to bright pixels before
+tone mapping. Use `FALSE` to disable glow, a positive number to adjust its
+strength, or a matrix to supply a custom kernel.}
 
 \item{parallel}{Default `TRUE`. If `FALSE`, it will use all available cores to render the image
 (or the number specified in `options("cores")` or `options("Ncpus")` if that option is not `NULL`).}
@@ -437,7 +435,10 @@ records CPU atmosphere work within `sample_seconds`, excluding GPU synchronizati
 stalled progress, or 8192 marching steps; the first failure also issues a warning.
 Other platforms retain the CPU renderer and do not require Metal.
 
-With `nee`, surfaces and participating media use RGB null-scattering transport;
+With `nee`, surfaces and participating media use RGB null-scattering transport.
+For direct lighting, CPU NEE uses a spatial, power-weighted light BVH when at
+least two bounded surface emitters are registered for importance sampling.
+It includes instanced emitters. Point lights are sampled separately.
 \code{nee} is selected automatically for scenes containing \code{\link{sky_light}()} or attached
 media (including clouds and media inside instances), overriding \code{rtiow} or \code{basic}.
 See \code{\link{set_medium}()}.

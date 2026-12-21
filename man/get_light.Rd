@@ -127,11 +127,7 @@ for (lamp in lamps) {
       y = p[2],
       z = p[3],
       radius = .13,
-      material = light(
-        color = lamp$color,
-        intensity = 1,
-        importance_sample = FALSE
-      )
+      material = light(color = lamp$color, intensity = 1)
     )) |>
     add_object(cylinder(
       x = p[1],
@@ -267,7 +263,7 @@ scene = scene |>
     rotation = 34,
     name = "night-sky"
   ))
-# Before: all three streetlights are on. 
+# Before: all three streetlights are on.
 render_scene(
   scene,
   lookfrom = c(12, 4.5, 20),
@@ -279,7 +275,7 @@ render_scene(
   denoise = TRUE,
   iso = 12000
 )
-# After: the middle fixture remains.
+# After: the middle fixture remains, but its pool of light disappears.
 scene = remove_light(scene, "street-2")
 names(list_lights(scene)) # "street-1" and "street-3" remain.
 render_scene(

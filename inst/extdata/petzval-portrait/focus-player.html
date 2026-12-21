@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lens focus pulls · rayrender</title>
+  <style>
+    :root { color-scheme:dark; font:16px/1.45 "Source Sans 3",system-ui,sans-serif; background:#181b1b; color:#f5f1e7 }
+    * { box-sizing:border-box } body { max-width:1480px; margin:auto; padding:clamp(1rem,4vw,4rem) }
+    h1 { font-family:"Spectral",Georgia,serif; font-size:clamp(2rem,5vw,4rem); font-weight:500; line-height:1.05; margin:0 0 .6rem }
+    p { color:#c0c6bd; margin:.5rem 0 1.5rem } main { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1.4rem }
+    article { min-width:0 } a { color:#bde8cd } label,output,button { font:inherit }
+    select,button { color:inherit; background:#252a28; border:1px solid #68746b; border-radius:5px; padding:.6rem .85rem }
+    select { width:100%; font:inherit; margin:.3rem 0 .75rem } button { cursor:pointer; min-width:5rem }
+    video { display:block; width:100%; aspect-ratio:3/2; background:#101211; object-fit:contain }
+    .caption,.transport { display:flex; gap:.8rem; justify-content:space-between; align-items:center; margin:.6rem 0 }
+    .transport { margin:1.4rem 0; flex-wrap:wrap } input { flex:1; min-width:10rem; accent-color:#a3d7ab }
+    output { font-variant-numeric:tabular-nums } footer { border-top:1px solid #3d453f; padding-top:.8rem }
+    @media(max-width:680px) { main { grid-template-columns:1fr; gap:1.1rem } }
+  </style>
+</head>
+<body>
+  <header><h1>Lens focus pulls</h1><p>Watch the focus travel from the rayperson to the nearest Christmas lights and back. Choose two lenses to compare, or scrub to the same moment in both clips.</p></header>
+  <main>
+    <article>
+      <label for="first">First lens</label><select id="first"><!-- LENSES --></select>
+      <video id="left" muted playsinline loop preload="auto" aria-label="First lens focus pull"></video>
+      <div class="caption"><output id="leftFocus"></output><a id="leftFile">Open MP4</a></div>
+    </article>
+    <article>
+      <label for="second">Second lens</label><select id="second"></select>
+      <video id="right" muted playsinline loop preload="auto" aria-label="Second lens focus pull"></video>
+      <div class="caption"><output id="rightFocus"></output><a id="rightFile">Open MP4</a></div>
+    </article>
+  </main>
+  <div class="transport">
+    <button id="play" type="button">Play</button>
+    <input type="range" id="position" aria-label="Focus pull frame" min="0" max="95" step="1" value="0">
+    <output id="time">0.00 / 4.00 s</output>
+  </div>
+  <footer><a href="all-lenses.mp4">Watch the four-up reel</a> &nbsp; · &nbsp; <a href="settings.csv">Render settings for every lens</a></footer>
+  <script>
+    const fps = 24, length = 96;
+    const byId = id => document.getElementById(id);
+    const play = byId("play"), position = byId("position");
+    const views = [
+      {select:byId("first"), video:byId("left"), focus:byId("leftFocus"), file:byId("leftFile")},
+      {select:byId("second"), video:byId("right"), focus:byId("rightFocus"), file:byId("rightFile")}
+    ];
+    for (const option of views[0].select.options) views[1].select.add(option.cloneNode(true));
+    if ([...views[1].select.options].some(option => option.value === "round-85"))
+      views[1].select.value = "round-85";
+    else views[1].select.selectedIndex = Math.min(1,views[1].select.options.length-1);
+    let playing = false;
+    function display(frame) {
+      position.value = frame;
+      byId("time").textContent = (frame/fps).toFixed(2) + " / 4.00 s";
+      const step = Math.max(0, Math.min(36, frame-12, length-frame));
+      const ease = (1-Math.cos(Math.PI*step/36))/2;
+      for (const view of views) {
+        const lens = view.select.selectedOptions[0].dataset;
+        const focus = 1/((1-ease)/Number(lens.near) + ease/Number(lens.far));
+        view.focus.textContent = "Main lens focus " + focus.toFixed(2) + " m";
+      }
+    }
+    function seek(frame) {
+      display(frame);
+      for (const {video} of views)
+        if (video.readyState >= 1) video.currentTime = (frame+.1)/fps;
+    }
+    function pause() {
+      playing = false;
+      for (const {video} of views) video.pause();
+      play.textContent = "Play";
+    }
+    function tick() {
+      if (!playing) return;
+      const a = views[0].video, b = views[1].video;
+      if (!a.seeking && !b.seeking && b.readyState >= 2 && Math.abs(a.currentTime-b.currentTime) > 1.5/fps)
+        b.currentTime = a.currentTime;
+      display(Math.min(length-1, Math.floor(a.currentTime*fps)));
+      requestAnimationFrame(tick);
+    }
+    function selectLens(view) {
+      pause();
+      view.file.href = view.select.value + ".mp4";
+      view.video.src = view.file.href;
+      view.video.onloadedmetadata = () => seek(Number(position.value));
+      display(Number(position.value));
+    }
+    play.addEventListener("click", async () => {
+      if (playing) { pause(); return; }
+      playing = true;
+      play.textContent = "Pause";
+      try {
+        await Promise.all(views.map(view => view.video.play()));
+        if (playing) tick();
+      } catch { pause(); }
+    });
+    position.addEventListener("input", () => { pause(); seek(Number(position.value)); });
+    for (const view of views) {
+      view.select.addEventListener("change", () => selectLens(view));
+      selectLens(view);
+    }
+  </script>
+</body>
+</html>

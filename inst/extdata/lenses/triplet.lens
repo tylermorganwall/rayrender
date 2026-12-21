@@ -1,0 +1,12 @@
+# Cooke triplet, scaled to 40 mm. Based on the Geiser example in J. Sasian, slide 7.
+# https://wp.optics.arizona.edu/jsasian/wp-content/uploads/sites/33/2016/03/L20_OPTI517_Cooke_triplet.pdf#page=7
+# LAK9 / SF5 d-line indices. Modeled clear diameters. The plane iris is 0.8 mm
+# ahead of the middle glass vertex in the 50 mm design and opens to about f/4.
+# Radius (mm), axial thickness (mm), index after surface, clear diameter (mm).
+    18.970183      3.864756  1.691000     17.599799
+  5864.963370      4.047954  1.000000     15.999817
+     0.000000      0.639993  0.000000      7.697380
+   -19.564576      0.779991  1.672700     11.999863
+    17.516600      3.857556  1.000000     11.999863
+    69.406407      2.501571  1.691000     15.199826
+   -16.395173     32.989404  1.000000     15.199826

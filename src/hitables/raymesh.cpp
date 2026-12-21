@@ -3,7 +3,6 @@
 #include "../math/loopsubdiv.h"
 #include "../math/displacement.h"
 #include "../math/calcnormals.h"
-#include "../math/calctangents.h"
 #include "../materials/texturecache.h"
 #include "../hitables/trianglemesh.h"
 
@@ -53,12 +52,6 @@ raymesh::raymesh(Rcpp::List raymesh_list,
       }
       CalculateNormals(mesh.get());
     }
-    if(displacement_vector) {
-      if(verbose) {
-        Rcpp::message(Rcpp::CharacterVector("* Calculating mesh tangents for vector displacement"));
-      }
-      CalculateTangents(mesh.get());
-    }
     DisplaceMesh(mesh.get(),
                  displacement_texture,
                  displacement,
@@ -76,9 +69,6 @@ raymesh::raymesh(Rcpp::List raymesh_list,
                                              &mesh->normalIndices[i],
                                              &mesh->texIndices[i], i / 3,
                                              ObjectToWorld, WorldToObject, reverseOrientation));
-    if(mesh->face_material_id[i / 3] < 0 || mesh->face_material_id[i / 3] >= (int)mesh->mesh_materials.size()) {
-      throw std::runtime_error("Material ID out of range");
-    }
     if(mesh->material_is_light[mesh->face_material_id[i / 3]] && importance_sample_lights) {
       imp_sample_objects.add(triangles.back());
     }

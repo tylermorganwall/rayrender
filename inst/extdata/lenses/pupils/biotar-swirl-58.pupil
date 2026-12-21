@@ -1,0 +1,6 @@
+# Biotar-style swirl | rayrender analytic pupil
+focal_length 58
+f_number 2
+swirl 3
+vignette 0.38
+curvature 0.015

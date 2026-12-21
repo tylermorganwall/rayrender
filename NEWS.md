@@ -1,3 +1,51 @@
+# rayrender 0.44.1
+
+## Bugfixes
+
+- Mesh loading now rejects invalid OBJ, PLY, mesh3d, and raymesh indices
+  before accessing geometry. Faces with missing normals or texture coordinates
+  use flat shading or default coordinates for the missing attribute.
+
+# rayrender 0.44.0
+
+## New features
+
+- `camera_lenses_available()` lists 32 built-in lenses with their focal lengths,
+  film diagonals, and aperture diameters. Pass a lens ID such as `"petzval"`
+  or `"projector-swirl-75"` directly to `camera_description_file`.
+- `camera_lens()` saves a reusable `.rrlens` profile for stills and animations
+  on CPU and Metal. Glass lenses use polynomial fits to speed up camera setup.
+  You can change focus and aperture without refitting. Set `focal_length` to
+  scale a prime or adjust the zoom from 31 to 87 mm.
+- `lens_pupil()` customizes bokeh on analytic lenses. Choose a heart, star,
+  or polygonal opening, adjust how strongly highlights swirl toward the
+  edges, or control tilt, shift, and anamorphic squeeze.
+- `camera_lens(adapter = ...)` mounts one of ten front attachments. Use
+  `lens_adapter_split()` to focus on near and far subjects in the same frame
+  or `lens_adapter_anamorphic("vertical")` for a 1.5x vertical squeeze.
+  The renderer desqueezes the image automatically.
+- `lens_ghosts()` controls reflections between pairs of glass surfaces,
+  including those in glass attachments. Set `ghosts = TRUE` in `camera_lens()`
+  for the defaults, or adjust sampling, strength, and coating thickness.
+  Choose `method = "trace"` to trace every reflection path through the lens.
+- `render_animation()` now accepts a numeric bloom strength or a custom
+  kernel matrix, matching `render_scene()`. Set `bloom = FALSE` to see lens
+  ghosts without the added glow.
+- `raymesh_model()` now includes emissive faces in CPU direct-light sampling
+  by default. Set `importance_sample_lights = FALSE` to opt out.
+
+## Bugfixes
+
+- `render_scene()` and `render_animation()` now sample lights embedded in
+  animated meshes at their transformed positions, including inside instances,
+  when using `integrator_type = "nee"`.
+
+## Documentation
+
+- The new `vignette("lens-adapters", package = "rayrender")` pairs lens
+  diagrams with rendered portraits and lets you toggle internal reflections
+  for each attachment.
+
 # rayrender 0.43.2
 
 ## Other

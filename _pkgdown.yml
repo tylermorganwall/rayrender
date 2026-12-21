@@ -98,6 +98,14 @@ reference:
   desc: Functions to create, select, and preview scene cameras.
   contents:
   - camera
+  - camera_lenses_available
+  - camera_lens
+  - lens_pupil
+  - lens_ghosts
+  - lens_adapter_split
+  - lens_adapter_anamorphic
+  - lens_adapters
+  - lens_adapter_glass
   - add_camera
   - get_camera
   - list_cameras
@@ -143,6 +151,8 @@ navbar:
     href: index.html
   - text: Tutorials/Demos
     menu:
+    - text: Polynomial lenses and front attachments
+      href: articles/lens-adapters.html
     - text: How to Download and Animate Polar Ice Data in R with Rayrender
       href: https://www.tylermw.com/polar-ice-data-in-r-with-rayrender/
     - text: Plinko Statistics-Insights from the Bean Machine

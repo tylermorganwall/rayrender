@@ -24,7 +24,8 @@ tween_camera_orientation(
 \item{closed}{Default `FALSE`. Whether to use periodic orientation tangents.}
 }
 \value{
-List containing interpolated lookat positions and camera up vectors.
+List containing interpolated lookat positions, camera up vectors, and
+a logical mask identifying frames constrained to an unchanged target.
 }
 \description{
 Interpolate Camera Orientation with a Quaternion Spline

@@ -1,0 +1,12 @@
+# Tessar-type 75 mm, scaled from JP2003005030A, embodiment 3.
+# https://patents.google.com/patent/JP2003005030A/en
+# Modeled glass clear diameters and iris set for a paraxial f/2.88.
+# Radius (mm), axial thickness (mm), index after surface, clear diameter (mm).
+    37.173149      5.537925  1.816000     41.249999
+   191.520746      2.606100  1.000000     38.999999
+     0.000000      5.375100  0.000000     23.078438
+   -49.941599      2.117475  1.728250     32.249999
+    37.022399      4.072050  1.000000     32.249999
+   142.549722      8.144025  1.883000     38.249999
+   -24.997574      1.954575  1.592700     34.499999
+   -65.494499     62.057621  1.000000     34.499999

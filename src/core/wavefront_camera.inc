@@ -1,4 +1,35 @@
+#define RAY_PUPIL_CODE(...) #__VA_ARGS__
+#include "pupil_ray.inc"
+#undef RAY_PUPIL_CODE
+"\n#define ADAPTER_THREAD thread\n"
+#define RAY_ADAPTER_CODE(...) #__VA_ARGS__
+#include "ghost_adapter.inc"
+#undef RAY_ADAPTER_CODE
+"\n#undef ADAPTER_THREAD\n"
+"\n#define GLASS_THREAD thread\n"
+#define RAY_GLASS_CODE(...) #__VA_ARGS__
+#include "front_glass.inc"
+#undef RAY_GLASS_CODE
+"\n#undef GLASS_THREAD\n"
+#define RAY_FRONT_CODE(...) #__VA_ARGS__
+#include "front_optic.inc"
+#undef RAY_FRONT_CODE
 R"MSL(
+void apply_front_attachment(device const float4 *records, thread float3 &o, thread float3 &d) {
+  float4 optic = records[2];
+  if (optic.x == front_none || d.z <= 0) return;
+  float t = (records[1].x-o.z)/d.z;
+  if (t < 0) return;
+  float3 hit = o+t*d;
+  float4 filter = records[0];
+  FrontModel m = {int(optic.x), filter.x, filter.y, filter.z, filter.w, optic.y, optic.z,
+                  optic.w, int(records[3].x)};
+  FrontHit out = transfer_front_ray(m, hit.x, hit.y, d.x, d.y, d.z);
+  if (out.changed) {
+    o = float3(out.x, out.y, hit.z);
+    d.xy = float2(out.dx, out.dy);
+  }
+}
 float4 camera_slerp(float t, float4 a, float4 b) {
   float cosine = dot(a, b);
   if (cosine < 0) {
@@ -11,6 +42,44 @@ float4 camera_slerp(float t, float4 a, float4 b) {
   return a * cos(t * angle) + normalize(b - a * cosine) * sin(t * angle);
 }
 float3 camera_rotate(float4 q, float3 v) { return v + 2 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
+// Version-1 polynomial_lens.h profile. A validated cell stores ten pairs
+// of coefficients for exit position/direction and both stop coordinates.
+int polynomial_camera_ray(device const float4 *profile, float scale, float stop_radius,
+                          float3 film, float3 rear, thread float3 &o, thread float3 &d) {
+  if (stop_radius < 0) return -1;
+  constexpr int fields=32, columns=12, rows=6;
+  float4 meta = profile[0];
+  float2 p = rear.xy / scale;
+  float2 ref = p + (film.xy - rear.xy) * (meta.x / rear.z);
+  float radius = length(ref), field = radius * fields / meta.y;
+  if (!(field >= 0 && field < fields)) return -1;
+  int f = int(field);
+  float2 cs = radius > 0 ? ref/radius : float2(1,0);
+  float tangent = cs.x*p.y-cs.y*p.x;
+  float4 band = profile[1+f];
+  float x = (dot(cs,p)-band.x)*columns/(band.y-band.x);
+  float y = abs(tangent)*rows/band.z;
+  if (!(x >= 0 && x < columns && y >= 0 && y < rows)) return -1;
+  float4 cell = profile[1+fields + (f*columns+int(x))*rows+int(y)];
+  if (cell.x == 0) return -1;
+  float r = 2*(field-f)-1;
+  x = 2*fract(x)-1; y = 2*fract(y)-1;
+  const float weights[10] = {1,r,x,y,r*r,x*x,y*y,r*x,r*y,x*y};
+  float4 origin=0, direction=0;
+  for (int k=0; k<10; ++k) {
+    origin += weights[k]*profile[int(cell.x)+2*k];
+    direction += weights[k]*profile[int(cell.x)+2*k+1];
+  }
+  float stop = length(float2(origin.w,direction.w));
+  if (stop > stop_radius + cell.y) return 0;
+  if (stop >= stop_radius - cell.y) return -1;
+  if (tangent < 0) {origin.y=-origin.y; direction.y=-direction.y;}
+  o = scale*float3(cs.x*origin.x-cs.y*origin.y, cs.y*origin.x+cs.x*origin.y, origin.z);
+  o.z += rear.z;
+  d = float3(cs.x*direction.x-cs.y*direction.y, cs.y*direction.x+cs.x*direction.y,direction.z);
+  return 1;
+}
+
 // Film-to-scene lens tracing matches RealisticCamera: spherical interfaces,
 // aperture rejection, total internal reflection, and pupil-area/cos^4 weights.
 // A blocked lens sample is a valid zero contribution, never a discarded ray.
@@ -91,10 +160,37 @@ float camera_ray(Camera c, float2 film, float2 lens_sample, float time, device c
   // The native integrator passes (1-u,1-v) to physical lens cameras.
   film = 1 - film;
   float3 point = float3((1 - 2 * film.x) * c.lens.x, (2 * film.y - 1) * c.lens.y, 0);
+  if (c.polynomial.x < 0) {
+    device const float4 *filter = data + c.elements + c.pupils;
+    float4 a = filter[4], b = filter[5], movement = filter[6], geometry = filter[7];
+    PupilModel model = {a.x,a.y,a.z,a.w,b.x,b.y,b.z,b.w,movement.x,movement.y,movement.z,movement.w};
+    PupilRay ray = sample_camera_pupil(model, point.x, point.y, c.lens.z, lens_sample.x, lens_sample.y,
+                                       geometry.x, c.lens.w, geometry.y, geometry.z);
+    if (!(ray.weight > 0)) return 0;
+    float3 o(ray.ox,ray.oy,ray.oz), d(ray.dx,ray.dy,ray.dz);
+    apply_front_attachment(filter,o,d);
+    origin = center + right*o.x + up*o.y + forward*o.z;
+    direction = normalize(right*d.x + up*d.y + forward*d.z);
+    return ray.weight * (c.simple_weighting ? c.lens.w*c.lens.w/(pi*geometry.y*geometry.y) : c.exposure_weight);
+  }
   float radius = length(point.xy);
   uint pupil = min(c.pupils - 1, uint(radius / (c.lens.z * .5f) * c.pupils));
   float4 bounds = data[c.elements + pupil];
-  float2 lens = mix(bounds.xy, bounds.zw, lens_sample);
+  float area = (bounds.z-bounds.x)*(bounds.w-bounds.y);
+  float2 lens;
+  if (c.polynomial.x > 0) {
+    constexpr float wide = 1.f/32;
+    float broad = c.polynomial.w;
+    if (lens_sample.x < wide)
+      lens = mix(float2(-broad),float2(broad),float2(lens_sample.x/wide,lens_sample.y));
+    else
+      lens = mix(bounds.xy,bounds.zw,float2((lens_sample.x-wide)/(1-wide),lens_sample.y));
+    float pdf = wide/(4*broad*broad);
+    if (all(lens >= bounds.xy) && all(lens <= bounds.zw)) pdf += (1-wide)/area;
+    area = 1/pdf;
+  } else {
+    lens = mix(bounds.xy,bounds.zw,lens_sample);
+  }
   float2 angle = radius > 0 ? point.xy / radius : float2(1, 0);
   float3 rear =
       float3(angle.x * lens.x - angle.y * lens.y, angle.y * lens.x + angle.x * lens.y, c.lens.w);
@@ -102,55 +198,84 @@ float camera_ray(Camera c, float2 film, float2 lens_sample, float time, device c
   float cosine = d.z;
   // Camera and lens coordinates differ by their Z orientation.
   float3 o = point;
-  d.z = -d.z;
-  float z = 0;
-  for (int i = int(c.elements) - 1; i >= 0; --i) {
-    float4 element = data[i];
-    z -= element.y;
-    float t;
-    float3 normal = 0;
-    if (element.x == 0) {
-      if (d.z >= 0)
-        return 0;
-      t = (z - o.z) / d.z;
-    } else {
-      float3 offset = o - float3(0, 0, z + element.x);
-      float a = dot(d, d), b = 2 * dot(d, offset), cc = dot(offset, offset) - element.x * element.x;
-      float discriminant = b * b - 4 * a * cc;
-      if (discriminant < 0)
-        return 0;
-      float q = -.5f * (b + copysign(sqrt(discriminant), b));
-      float2 roots = q == 0 ? float2(-b / (2 * a)) : float2(q / a, cc / q);
-      bool near = (d.z > 0) != (element.x < 0);
-      t = near ? min(roots.x, roots.y) : max(roots.x, roots.y);
-      if (t < 0)
-        return 0;
-      normal = normalize(offset + t * d);
-      if (dot(normal, -d) < 0)
-        normal = -normal;
-    }
-    o += t * d;
-    if (dot(o.xy, o.xy) > element.w * element.w)
-      return 0;
-    if (element.x != 0) {
-      float eta = (i > 0 && data[i - 1].z != 0 ? data[i - 1].z : 1) / element.z;
-      float cos_i = dot(normal, -d);
-      if (cos_i < 0) {
-        eta = 1 / eta;
-        cos_i = -cos_i;
-        normal = -normal;
+  int fit = -1;
+  if (c.polynomial.x > 0)
+    fit = polynomial_camera_ray(data + uint(c.polynomial.x), c.polynomial.y, c.polynomial.z,
+                                point,rear,o,d);
+  if (fit == 0) return 0;
+  if (fit < 0) {
+    d.z = -d.z;
+    float z = 0;
+    for (int i = int(c.elements) - 1; i >= 0; --i) {
+      float4 element = data[i];
+      z -= element.y;
+      float t;
+      float3 normal = 0;
+      if (element.x == 0) {
+        if (d.z >= 0)
+          return 0;
+        t = (z - o.z) / d.z;
+      } else {
+        float3 offset = o - float3(0, 0, z + element.x);
+        float a = dot(d, d), b = 2 * dot(d, offset), cc = dot(offset, offset) - element.x * element.x;
+        float discriminant = b * b - 4 * a * cc;
+        if (discriminant < 0)
+          return 0;
+        float q = -.5f * (b + copysign(sqrt(discriminant), b));
+        float2 roots = q == 0 ? float2(-b / (2 * a)) : float2(q / a, cc / q);
+        bool near = (d.z > 0) != (element.x < 0);
+        t = near ? min(roots.x, roots.y) : max(roots.x, roots.y);
+        if (t < 0)
+          return 0;
+        normal = normalize(offset + t * d);
+        if (dot(normal, -d) < 0)
+          normal = -normal;
       }
-      float sin2 = max(0.f, 1 - cos_i * cos_i) / (eta * eta);
-      if (sin2 >= 1)
+      o += t * d;
+      if (dot(o.xy, o.xy) > element.w * element.w)
         return 0;
-      d = d / eta + (cos_i / eta - sqrt(1 - sin2)) * normal;
+      if (element.x != 0) {
+        float eta = (i > 0 && data[i - 1].z != 0 ? data[i - 1].z : 1) / element.z;
+        float cos_i = dot(normal, -d);
+        if (cos_i < 0) {
+          eta = 1 / eta;
+          cos_i = -cos_i;
+          normal = -normal;
+        }
+        float sin2 = max(0.f, 1 - cos_i * cos_i) / (eta * eta);
+        if (sin2 >= 1)
+          return 0;
+        d = d / eta + (cos_i / eta - sqrt(1 - sin2)) * normal;
+      }
     }
+    o.z = -o.z;
+    d.z = -d.z;
   }
-  o.z = -o.z;
-  d.z = -d.z;
+  if (c.polynomial.x > 0) {
+    device const float4 *filter = data + c.elements + c.pupils;
+    float4 info = filter[1];
+    if (info.y != 0) {
+      float mm = info.z, front = info.w;
+      d = normalize(d);
+      AdapterRay a{o.x/mm,o.y/mm,(front-o.z)/mm,d.x,d.y,-d.z};
+      if (!reverse_adapter(a,int(info.y))) return 0;
+      o = float3(a.x*mm,a.y*mm,front-a.z*mm);
+      d = float3(a.dx,a.dy,-a.dz);
+    }
+    if (filter[3].y > 0) {
+      float4 a = filter[4], b = filter[5];
+      GlassAttachment g{a.x,a.y,a.z,a.w,b.x,filter[3].y,int(b.y),b.z,b.w};
+      float apex = filter[6].x, mm = info.z;
+      d = normalize(d);
+      GlassRay r{o.x/mm,o.y/mm,(apex-o.z)/mm,d.x,d.y,-d.z};
+      if (!reverse_glass(g,r)) return 0;
+      o = float3(r.x*mm,r.y*mm,apex-r.z*mm);
+      d = float3(r.dx,r.dy,-r.dz);
+    }
+    apply_front_attachment(filter, o, d);
+  }
   origin = center + right * o.x + up * o.y + forward * o.z;
   direction = normalize(right * d.x + up * d.y + forward * d.z);
-  float area = (bounds.z - bounds.x) * (bounds.w - bounds.y);
   float4 first = data[c.elements];
   return pow(cosine, 4.f) * area *
          (c.simple_weighting ? 1 / ((first.z - first.x) * (first.w - first.y))

@@ -25,8 +25,9 @@
 #' ppenimagedenoise.org, as well as . Linking during rayrender installation is done by defining the environment variable
 #' OIDN_PATH (set it in the .Renviron file by calling `usethis::edit_r_environ()`) to the top-level directory for OIDN (the directory containing the "lib", "bin", and "include"
 #' directories) and re-installing this package from source.
-#' @param camera_description_file Default `NA`. Filename of a camera description file for rendering with
-#' a realistic camera. Several camera files are built-in: `"50mm"`,`"wide"`,`"fisheye"`, and `"telephoto"`.
+#' @param camera_description_file Default `NA`. A photographic lens ID from \code{\link{camera_lenses_available}},
+#' a lens description file, or a profile from \code{\link{camera_lens}}
+#' (including optional reflections).
 #' @param camera_scale Default `1`. Amount to scale the camera up or down in size. Use this rather than scaling a
 #' scene.
 #' @param iso Default `100`. Camera exposure.
@@ -122,12 +123,9 @@
 #' `reinhard` scales values by their individual color channels `color/(1+color)` and then performs the
 #' gamma adjustment. `uncharted` uses the mapping developed for Uncharted 2 by John Hable. `hbd` uses an
 #' optimized formula by Jim Hejl and Richard Burgess-Dawson.
-#' @param bloom Default `TRUE`. Set to `FALSE` to get the raw, pathtraced image. Otherwise,
-#' this performs a convolution of the HDR image of the scene with a sharp, long-tailed
-#' exponential kernel, which does not visibly affect dimly pixels, but does result in emitters light
-#' slightly bleeding into adjacent pixels. This provides an antialiasing effect for lights, even when
-#' tonemapping the image. Pass in a matrix to specify the convolution kernel manually, or a positive number
-#' to control the intensity of the bloom (higher number = more bloom).
+#' @param bloom Default `TRUE`. Apply an exponential glow to bright pixels before
+#'   tone mapping. Use `FALSE` to disable glow, a positive number to adjust its
+#'   strength, or a matrix to supply a custom kernel.
 #' @param environment_light Default `NULL`. An image to be used for the background for rays that escape
 #' the scene. Supports EXR, HDR, PNG, and JPEG images. For reusable scene lights and
 #' multiple environments, use \code{\link{infinite_light}()} and \code{\link{add_infinite_light}()}. This
@@ -306,7 +304,10 @@
 #' stalled progress, or 8192 marching steps; the first failure also issues a warning.
 #' Other platforms retain the CPU renderer and do not require Metal.
 #'
-#' With `nee`, surfaces and participating media use RGB null-scattering transport;
+#' With `nee`, surfaces and participating media use RGB null-scattering transport.
+#' For direct lighting, CPU NEE uses a spatial, power-weighted light BVH when at
+#' least two bounded surface emitters are registered for importance sampling.
+#' It includes instanced emitters. Point lights are sampled separately.
 #' \code{nee} is selected automatically for scenes containing \code{\link{sky_light}()} or attached
 #' media (including clouds and media inside instances), overriding \code{rtiow} or \code{basic}.
 #' See \code{\link{set_medium}()}.

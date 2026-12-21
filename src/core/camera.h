@@ -343,6 +343,7 @@ class environment_camera : public RayCamera {
     
 };
 
+class PolynomialLens;
 class RealisticCamera  : public RayCamera {
   friend void ExportWavefrontCamera(RayCamera &, struct WFCamera &, std::vector<struct WFVector> &);
 public:
@@ -353,6 +354,8 @@ public:
   void SetScenePose(point3f position, point3f target, vec3f up);
   // Prepare exact snapshot optics before publishing a new render revision.
   std::unique_ptr<RealisticCamera> WithSceneOptics(Float aperture, Float focus) const;
+  friend class PolynomialLens;
+  friend class GhostOptics;
   // RealisticCamera Public Methods
   RealisticCamera(const AnimatedTransform &CameraToWorld, Float shutterOpen,
                   Float shutterClose, Float apertureDiameter, Float cam_width, Float cam_height,
@@ -360,7 +363,8 @@ public:
                   std::vector<Float> &lensData,
                   Float film_size, Float camera_scale, Float _iso,
                   vec3f _camera_up, Transform _CamTransform, 
-                  point3f _lookat);
+                  point3f _lookat, std::shared_ptr<const PolynomialLens> polynomial = nullptr,
+                  bool preparePupils = true);
   Float GenerateRay(const CameraSample &sample, Ray* ray2) const;
   void update_position(vec3f delta, bool update_uvw, bool update_focal = true);
   void update_fov(Float delta_fov);
@@ -412,6 +416,17 @@ private:
   // RealisticCamera Private Data
   std::vector<LensElementInterface> elementInterfaces;
   std::vector<Bounds2f> exitPupilBounds;
+  std::shared_ptr<const PolynomialLens> polynomial;
+  Float polynomialStop = 0, polynomialPupilRadius = 0;
+  void PreparePolynomialPupils();
+  void PreparePolynomialStop();
+  // The polynomial calibration and the production tracer share the same glass.
+  struct LensProbe {
+    point2f stop{0, 0};
+    Float clearance = 1;
+    bool stopOnly = false;
+  };
+  template<bool measure> bool TraceFilm(const Ray &ray, Ray *out, LensProbe *probe) const;
   // Keep the unmodified descriptor: the legacy constructor adjusts its input
   // aperture stop. Reusing that adjusted input would make reverse seeks depend
   // on the narrowest aperture previously visited.
@@ -446,7 +461,7 @@ private:
                                     Float *f);
   void ComputeThickLensApproximation(Float pz[2], Float f[2]) const;
   Float FocusThickLens(Float focusDistance, bool throw_error = true);
-  Bounds2f BoundExitPupil(Float pFilmX0, Float pFilmX1) const;
+  Bounds2f BoundExitPupil(Float pFilmX0, Float pFilmX1, int samples = 1024 * 1024) const;
   point3f SampleExitPupil(const point2f &pFilm, const point2f &lensSample,
                           Float *sampleBoundsArea) const;
   Float FocusBinarySearch(Float focusDistance);

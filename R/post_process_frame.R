@@ -77,15 +77,11 @@ post_process_frame = function(
   if (transparent_background) {
     full_array = full_array[,, 1:3, drop = FALSE]
   }
-  if (bloom) {
-    kernel = rayimage::generate_2d_exponential(0.1, 11, 3)
-    full_array = rayimage::render_convolution(
-      image = full_array,
-      kernel = kernel,
-      min_value = 1,
-      preview = FALSE
-    )
+  ghosts = attr(rgb_mat, "lens_ghost_radiance", exact = TRUE)
+  if (!is.null(ghosts)) {
+    full_array = full_array + ghosts
   }
+  full_array = apply_render_bloom(full_array, bloom)
   full_array = full_array |>
     rayimage::ray_read_image(
       convert_to_array = TRUE,

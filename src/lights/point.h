@@ -31,6 +31,7 @@ class PointLightSet {
 public:
   PointLightSet() = default;
   explicit PointLightSet(const Rcpp::List &descriptions);
+  const std::vector<PointLight>& Lights() const { return lights; }
   bool Empty() const { return lights.empty(); }
   PointLightSample Sample(const point3f &p, double u) const;
 private:

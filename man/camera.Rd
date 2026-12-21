@@ -55,7 +55,9 @@ Press Shift-L in the preview window to toggle the current path between open and 
 
 \item{filename}{Default `NA_character_`. Optional output filename or animation filename pattern.}
 
-\item{camera_description_file}{Default `NA`. Filename of a realistic camera description file.}
+\item{camera_description_file}{Default `NA`. A photographic lens ID from \code{\link{camera_lenses_available}},
+a lens description file, or a profile from \code{\link{camera_lens}}
+(including optional reflections).}
 
 \item{camera_scale}{Default `1`. Amount to scale a realistic camera.}
 

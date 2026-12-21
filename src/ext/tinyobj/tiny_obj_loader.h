@@ -777,27 +777,23 @@ static std::istream &safeGetline(std::istream &is, std::string &t) {
 #define IS_NEW_LINE(x) (((x) == '\r') || ((x) == '\n') || ((x) == '\0'))
 
 // Make index zero-base, and also support relative index.
-static inline bool fixIndex(int idx, int n, int *ret) {
-  if (!ret) {
+// rayrender: reject invalid relative references before they can become
+// indistinguishable from the -1 sentinel used for an omitted attribute.
+static inline bool fixIndex(const char *token, size_t n, int *ret,
+                            const char *attribute, std::string *err) {
+  const long long idx = std::strtoll(token, NULL, 10);
+  if (n > size_t((std::numeric_limits<int>::max)()) || idx == 0 ||
+      idx < -static_cast<long long>(n) || idx > (std::numeric_limits<int>::max)()) {
+    if (err) {
+      std::stringstream ss;
+      ss << "Invalid " << attribute << " index " << idx << " (" << n
+         << " available). ";
+      *err += ss.str();
+    }
     return false;
   }
-
-  if (idx > 0) {
-    (*ret) = idx - 1;
-    return true;
-  }
-
-  if (idx == 0) {
-    // zero is not allowed according to the spec.
-    return false;
-  }
-
-  if (idx < 0) {
-    (*ret) = n + idx;  // negative value = relative
-    return true;
-  }
-
-  return false;  // never reach here.
+  *ret = static_cast<int>(idx > 0 ? idx - 1 : static_cast<long long>(n) + idx);
+  return true;
 }
 
 static inline std::string parseString(const char **token) {
@@ -1113,15 +1109,15 @@ static tag_sizes parseTagTriple(const char **token) {
 }
 
 // Parse triples with index offsets: i, i/j/k, i//k, i/j
-static bool parseTriple(const char **token, int vsize, int vnsize, int vtsize,
-                        vertex_index_t *ret) {
+static bool parseTriple(const char **token, size_t vsize, size_t vnsize, size_t vtsize,
+                        vertex_index_t *ret, std::string *err = NULL) {
   if (!ret) {
     return false;
   }
 
   vertex_index_t vi(-1);
 
-  if (!fixIndex(atoi((*token)), vsize, &(vi.v_idx))) {
+  if (!fixIndex(*token, vsize, &vi.v_idx, "vertex", err)) {
     return false;
   }
 
@@ -1135,7 +1131,7 @@ static bool parseTriple(const char **token, int vsize, int vnsize, int vtsize,
   // i//k
   if ((*token)[0] == '/') {
     (*token)++;
-    if (!fixIndex(atoi((*token)), vnsize, &(vi.vn_idx))) {
+    if (!fixIndex(*token, vnsize, &vi.vn_idx, "normal", err)) {
       return false;
     }
     (*token) += strcspn((*token), "/ \t\r");
@@ -1144,7 +1140,7 @@ static bool parseTriple(const char **token, int vsize, int vnsize, int vtsize,
   }
 
   // i/j/k or i/j
-  if (!fixIndex(atoi((*token)), vtsize, &(vi.vt_idx))) {
+  if (!fixIndex(*token, vtsize, &vi.vt_idx, "texture coordinate", err)) {
     return false;
   }
 
@@ -1156,7 +1152,7 @@ static bool parseTriple(const char **token, int vsize, int vnsize, int vtsize,
 
   // i/j/k
   (*token)++;  // skip '/'
-  if (!fixIndex(atoi((*token)), vnsize, &(vi.vn_idx))) {
+  if (!fixIndex(*token, vnsize, &vi.vn_idx, "normal", err)) {
     return false;
   }
   (*token) += strcspn((*token), "/ \t\r");
@@ -2734,13 +2730,12 @@ bool LoadObj(attrib_t *attrib, std::vector<shape_t> *shapes,
 
       while (!IS_NEW_LINE(token[0])) {
         vertex_index_t vi;
-        if (!parseTriple(&token, static_cast<int>(v.size() / 3),
-                         static_cast<int>(vn.size() / 3),
-                         static_cast<int>(vt.size() / 2), &vi)) {
+        if (!parseTriple(&token, v.size() / 3, vn.size() / 3, vt.size() / 2,
+                         &vi, err)) {
           if (err) {
             std::stringstream ss;
-            ss << "Failed parse `f' line(e.g. zero value for face index. line "
-               << line_num << ".)\n";
+            ss << "OBJ face at line " << line_num << ", corner "
+               << face.vertex_indices.size() + 1 << ".\n";
             (*err) += ss.str();
           }
           return false;
@@ -2755,6 +2750,26 @@ bool LoadObj(attrib_t *attrib, std::vector<shape_t> *shapes,
         face.vertex_indices.push_back(vi);
         size_t n = strspn(token, " \t\r");
         token += n;
+      }
+
+      // rayrender: triangulation looks up positions before returning the
+      // indices to the caller. Triangles go straight to the import loop.
+      if (face.vertex_indices.size() < 3) {
+        if (err) *err += "Incomplete OBJ face at line " + std::to_string(line_num);
+        return false;
+      }
+      if (triangulate && face.vertex_indices.size() > 3) {
+        for (const auto &corner : face.vertex_indices) {
+          if (size_t(corner.v_idx) >= v.size() / 3) {
+            if (err) {
+              std::stringstream ss;
+              ss << "Invalid vertex index " << corner.v_idx + 1 << " ("
+                 << v.size() / 3 << " available) at OBJ line " << line_num;
+              (*err) += ss.str();
+            }
+            return false;
+          }
+        }
       }
 
       // replace with emplace_back + std::move on C++11

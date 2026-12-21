@@ -83,8 +83,9 @@ ppenimagedenoise.org, as well as . Linking during rayrender installation is done
 OIDN_PATH (set it in the .Renviron file by calling `usethis::edit_r_environ()`) to the top-level directory for OIDN (the directory containing the "lib", "bin", and "include"
 directories) and re-installing this package from source.}
 
-\item{camera_description_file}{Default `NA`. Filename of a camera description file for rendering with
-a realistic camera. Several camera files are built-in: `"50mm"`,`"wide"`,`"fisheye"`, and `"telephoto"`.}
+\item{camera_description_file}{Default `NA`. A photographic lens ID from \code{\link{camera_lenses_available}},
+a lens description file, or a profile from \code{\link{camera_lens}}
+(including optional reflections).}
 
 \item{camera_scale}{Default `1`. Amount to scale the camera up or down in size. Use this rather than scaling a
 scene.}
@@ -152,12 +153,9 @@ otherwise specified.}
 
 \item{tonemap}{Default `raw`, no tonemapping. See `rayimage::render_tonemap()` for options.}
 
-\item{bloom}{Default `TRUE`. Set to `FALSE` to get the raw, pathtraced image. Otherwise,
-this performs a convolution of the HDR image of the scene with a sharp, long-tailed
-exponential kernel, which does not visibly affect dimly pixels, but does result in emitters light
-slightly bleeding into adjacent pixels. This provides an antialiasing effect for lights, even when
-tonemapping the image. Pass in a matrix to specify the convolution kernel manually, or a positive number
-to control the intensity of the bloom (higher number = more bloom).}
+\item{bloom}{Default `TRUE`. Apply an exponential glow to bright pixels before
+tone mapping. Use `FALSE` to disable glow, a positive number to adjust its
+strength, or a matrix to supply a custom kernel.}
 
 \item{parallel}{Default `FALSE`. If `TRUE`, it will use all available cores to render the image
 (or the number specified in `options("cores")` if that option is not `NULL`).}

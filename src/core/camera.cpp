@@ -1,5 +1,7 @@
+#include "ghost_optics.h"
 #include "../core/camera.h"
 #include "camera_track.h"
+#include "polynomial_lens.h"
 #include "low_discrepancy.h"
 #include "../math/quaternion.h"
 #include <cmath>
@@ -818,8 +820,9 @@ RealisticCamera::RealisticCamera(const AnimatedTransform &CameraToWorld,
                                  Float film_size, Float camera_scale,
                                  Float _iso,
                                  vec3f _camera_up, Transform _CamTransform, 
-                                 point3f _lookat)
-  : CameraToWorld(CameraToWorld), 
+                                 point3f _lookat, std::shared_ptr<const PolynomialLens> profile,
+                                 bool preparePupils)
+  : polynomial(std::move(profile)), CameraToWorld(CameraToWorld),
     shutterOpen(shutterOpen), shutterClose(shutterClose), 
     simpleWeighting(simpleWeighting), cam_width(cam_width), cam_height(cam_height),
     diag(film_size * camera_scale), iso(_iso), camera_up(_camera_up),
@@ -841,6 +844,13 @@ RealisticCamera::RealisticCamera(const AnimatedTransform &CameraToWorld,
   }
 
   if(init) {
+    if (polynomial && polynomial->HasAnalyticPupil()) {
+      // The single descriptor row carries the focal length and full pupil diameter.
+      const Float radius = .0005 * camera_scale * std::min(apertureDiameter, lensData[3]);
+      min_aperture = radius;
+      elementInterfaces.push_back({0, FocusThickLens(focusDistance), 0, radius});
+      return;
+    }
     for (int i = 0; i < (int)lensData.size(); i += 4) {
       if (lensData[i] == 0) {
         if (apertureDiameter > lensData[i + 3]*camera_scale) {
@@ -874,6 +884,12 @@ RealisticCamera::RealisticCamera(const AnimatedTransform &CameraToWorld,
 //     
 // #endif
     // Compute exit pupil bounds at sampled points on the film
+    if (!preparePupils) return;
+    if (polynomial) {
+      PreparePolynomialStop();
+      PreparePolynomialPupils();
+      return;
+    }
     int nSamples = 64;
     exitPupilBounds.resize(nSamples);
     // ParallelFor([&](int i) {
@@ -1082,6 +1098,11 @@ bool RealisticCamera::TraceLensesFromScene(const Ray &rCamera,
 }
 
 bool RealisticCamera::TraceLensesFromFilm(const Ray &rCamera, Ray *rOut) const {
+  return TraceFilm<false>(rCamera, rOut, nullptr);
+}
+
+template<bool measure>
+bool RealisticCamera::TraceFilm(const Ray &rCamera, Ray *rOut, LensProbe *probe) const {
   Float elementZ = 0;
   // Transform _rCamera_ from camera to lens system space
   static const Transform CameraToLens = Scale(1, 1, -1);
@@ -1116,7 +1137,15 @@ bool RealisticCamera::TraceLensesFromFilm(const Ray &rCamera, Ray *rOut) const {
     point3f pHit = rLens(t);
     
     Float r2 = pHit.xyz.x * pHit.xyz.x + pHit.xyz.y * pHit.xyz.y;
-    if (r2 > element.apertureRadius * element.apertureRadius) {
+    if constexpr (measure) {
+      if (isStop) {
+        probe->stop = point2f(pHit[0], pHit[1]);
+        if (probe->stopOnly) return true;
+      }
+      if (!probe->stopOnly && element.apertureRadius > 0)
+        probe->clearance = std::min(probe->clearance, 1 - r2 / Sqr(element.apertureRadius));
+    }
+    if ((!measure || !probe->stopOnly) && r2 > element.apertureRadius * element.apertureRadius) {
       return false;
     }
     rLens.o = pHit;
@@ -1142,6 +1171,9 @@ bool RealisticCamera::TraceLensesFromFilm(const Ray &rCamera, Ray *rOut) const {
   return true;
 }
 
+
+// The fitter in polynomial_lens.cpp observes stop crossings and clearances.
+template bool RealisticCamera::TraceFilm<true>(const Ray &, Ray *, LensProbe *) const;
 
 void RealisticCamera::ComputeCardinalPoints(const Ray &rIn,
                                             const Ray &rOut, Float *pz, Float *fz) {
@@ -1171,6 +1203,14 @@ void RealisticCamera::ComputeThickLensApproximation(Float pz[2],
 
 //I believe this is working correctly 
 Float RealisticCamera::FocusThickLens(Float focusDistance, bool throw_error) {
+  if (polynomial && polynomial->HasAnalyticPupil()) {
+    const Float f = .001 * lens_source->elements[1] * lens_source->camera_scale;
+    if (focusDistance < 4*f) {
+      if (throw_error) throw std::runtime_error("Thin lens focus distance must be at least four focal lengths from the film.");
+      return 0;
+    }
+    return 2*f / (1 + std::sqrt(1 - 4*f/focusDistance));
+  }
   Float pz[2], fz[2];
   ComputeThickLensApproximation(pz, fz);
   // LOG(INFO) << StringPrintf("Cardinal points: p' = %f f' = %f, p = %f f = %f.\n",
@@ -1192,10 +1232,10 @@ Float RealisticCamera::FocusThickLens(Float focusDistance, bool throw_error) {
   return elementInterfaces.back().thickness + delta;
 }
 
-Bounds2f RealisticCamera::BoundExitPupil(Float pFilmX0, Float pFilmX1) const {
+Bounds2f RealisticCamera::BoundExitPupil(Float pFilmX0, Float pFilmX1, int nSamples) const {
   Bounds2f pupilBounds;
   // Sample a collection of points on the rear lens to find exit pupil
-  const int nSamples = 1024 * 1024;
+
 
   int nExitingRays = 0;
   
@@ -1232,6 +1272,81 @@ Bounds2f RealisticCamera::BoundExitPupil(Float pFilmX0, Float pFilmX1) const {
   return pupilBounds;
 }
 
+void RealisticCamera::PreparePolynomialStop() {
+  // The fit records one adjustable stop. With multiple stops the exact tracer
+  // handles transmission; the fast pupil proposal remains available.
+  int stops = 0;
+  polynomialStop = Infinity;
+  for (const auto &surface : elementInterfaces) {
+    if (surface.curvatureRadius == 0) {
+      ++stops;
+      polynomialStop = surface.apertureRadius / lens_source->camera_scale;
+    }
+  }
+  if (stops > 1) polynomialStop = -1;
+}
+
+void RealisticCamera::PreparePolynomialPupils() {
+  const Float rear = LensRearZ(), radius = RearElementRadius();
+  // Project the spherical rear cap onto its vertex plane. Include every film
+  // radius and the legacy sampling square. These bounds carry the broad part
+  // of the sampling density even when an off-axis chief-ray solve fails.
+  polynomialPupilRadius = 1.5 * radius;
+  const Float curvature = elementInterfaces.back().curvatureRadius;
+  if (curvature != 0) {
+    Float cap = std::min(radius, std::abs(curvature));
+    Float sag = cap * cap / (std::abs(curvature) + SafeSqrt(curvature * curvature - cap * cap));
+    Float edgeZ = rear - std::copysign(sag, curvature);
+    if (edgeZ > 0) {
+      Float k = rear / edgeZ;
+      polynomialPupilRadius = std::max(polynomialPupilRadius, k * radius + std::abs(1 - k) * diag / 2);
+    }
+  }
+  const Float broad = polynomialPupilRadius;
+  const Bounds2f all(point2f(-broad, -broad), point2f(broad, broad));
+  auto stop = std::find_if(elementInterfaces.rbegin(), elementInterfaces.rend(),
+                           [](const auto &s) { return s.curvatureRadius == 0; });
+  exitPupilBounds.assign(64, all);
+  if (stop == elementInterfaces.rend() || !(stop->apertureRadius > 0)) return;
+
+  Float chief = 0;
+  Bounds2f previous = all;
+  for (size_t i = 0; i <= exitPupilBounds.size(); ++i) {
+    Float field = diag * Float(.5) * i / exitPupilBounds.size();
+    auto atStop = [&](Float x, Float y, point2f &hit) {
+      LensProbe probe;
+      probe.stopOnly = true;
+      if (!TraceFilm<true>(Ray(point3f(field, 0, 0), vec3f(x-field, y, rear)), nullptr, &probe))
+        return false;
+      hit = probe.stop;
+      return std::isfinite(hit[0]) && std::isfinite(hit[1]);
+    };
+    Bounds2f bound = all;
+    const Float step = radius * Float(.001);
+    for (int iteration = 0; iteration < 12; ++iteration) {
+      point2f center, along, across;
+      if (!atStop(chief, 0, center) || !atStop(chief + step, 0, along)) break;
+      Float dx = (along[0] - center[0]) / step;
+      if (std::abs(dx) < Float(1e-6)) break;
+      if (std::abs(center[0]) > std::max(stop->apertureRadius * Float(.002), step * Float(.01))) {
+        chief -= center[0] / dx;
+        if (std::abs(chief) > 2 * broad) { chief = 0; break; }
+        continue;
+      }
+      if (!atStop(chief, step, across)) break;
+      Float dy = across[1] / step;
+      if (std::abs(dy) < Float(1e-6)) break;
+      Float halfX = Float(1.25) * stop->apertureRadius / std::abs(dx);
+      Float halfY = std::min(broad, Float(1.25) * stop->apertureRadius / std::abs(dy));
+      Float lo = std::max(-broad, chief-halfX), hi = std::min(broad, chief+halfX);
+      if (hi > lo && halfY > 0) bound = Bounds2f(point2f(lo, -halfY), point2f(hi, halfY));
+      break;
+    }
+    if (i > 0) exitPupilBounds[i-1] = UnionB(previous, bound);
+    previous = bound;
+  }
+}
+
 point3f RealisticCamera::SampleExitPupil(const point2f &pFilm,
                                          const point2f &lensSample,
                                          Float *sampleBoundsArea) const {
@@ -1247,7 +1362,21 @@ point3f RealisticCamera::SampleExitPupil(const point2f &pFilm,
   }
   
   // Generate sample point inside exit pupil bound
-  point2f pLens = pupilBounds.Lerp(lensSample);
+  point2f pLens;
+  if (polynomial) {
+    constexpr Float wideFraction = Float(1) / 32;
+    Float u = lensSample[0], broad = polynomialPupilRadius;
+    if (u < wideFraction) {
+      pLens = point2f(lerp(u / wideFraction, -broad, broad), lerp(lensSample[1], -broad, broad));
+    } else {
+      pLens = pupilBounds.Lerp(point2f((u - wideFraction) / (1 - wideFraction), lensSample[1]));
+    }
+    Float pdf = wideFraction / (4 * broad * broad);
+    if (Inside(pLens, pupilBounds)) pdf += (1 - wideFraction) / pupilBounds.Area();
+    if (sampleBoundsArea) *sampleBoundsArea = 1 / pdf;
+  } else {
+    pLens = pupilBounds.Lerp(lensSample);
+  }
   
   // Return sample point rotated by angle of _pFilm_ with $+x$ axis
   Float sinTheta = (rFilm != 0) ? pFilm.xy.y / rFilm : 0;
@@ -1259,6 +1388,12 @@ point3f RealisticCamera::SampleExitPupil(const point2f &pFilm,
 
 Bounds2f  RealisticCamera::GetPhysicalExtent() const {
   Float aspect = (Float)cam_height / (Float)cam_width;
+  if (polynomial && polynomial->HasAnalyticPupil()) aspect *= polynomial->Pupil().squeeze;
+  if (polynomial) {
+    int axis = polynomial->adapterAxis;
+    if (axis == 1) aspect *= 1.5f;
+    if (axis == 2) aspect /= 1.5f;
+  }
   Float x = std::sqrt(diag * diag / (1 + aspect * aspect));
   Float y = aspect * x;
   return Bounds2f(point2f(-x / 2, -y / 2), point2f(x / 2, y / 2));
@@ -1272,14 +1407,64 @@ Float RealisticCamera::GenerateRay(const CameraSample &sample, Ray *ray2) const 
   point2f pFilm2 = GetPhysicalExtent().Lerp(point2f(film_x(sample.pFilm.xy.x), sample.pFilm.xy.y));
   point3f pFilm(-pFilm2.xy.x, pFilm2.xy.y, 0);
 
-  // Trace ray from _pFilm_ through lens system
-  Float exitPupilBoundsArea;
-  point3f pRear = SampleExitPupil(point2f(pFilm.xyz.x, pFilm.xyz.y), sample.pLens,
-                                  &exitPupilBoundsArea);
+  Float weight;
+  if (polynomial && polynomial->HasAnalyticPupil()) {
+    auto model = polynomial->Pupil();
+    const Float scale = lens_source->camera_scale;
+    model.shiftX *= scale;
+    model.shiftY *= scale;
+    const Float fullRadius = .0005 * scale * lens_source->elements[3];
+    const Float focal = .001 * scale * lens_source->elements[1];
+    auto sampled = pupil::sample_camera_pupil(model, pFilm[0], pFilm[1], diag, sample.pLens[0],
+      sample.pLens[1], focal, LensRearZ(), RearElementRadius(), fullRadius);
+    if (!(sampled.weight > 0)) return 0;
+    *ray2 = Ray(point3f(sampled.ox, sampled.oy, sampled.oz),
+                vec3f(sampled.dx, sampled.dy, sampled.dz), ray_time);
+    weight = sampled.weight;
+    if (simpleWeighting)
+      weight *= LensRearZ()*LensRearZ() / (M_PI * RearElementRadius()*RearElementRadius());
+  } else {
+    Float exitPupilBoundsArea;
+    point3f pRear = SampleExitPupil(point2f(pFilm.xyz.x, pFilm.xyz.y), sample.pLens,
+                                    &exitPupilBoundsArea);
 
-  Ray rFilm(pFilm, unit_vector(pRear - pFilm), ray_time);
-  if (!TraceLensesFromFilm(rFilm, ray2)) {
-    return 0;
+    Ray rFilm(pFilm, unit_vector(pRear - pFilm), ray_time);
+    auto result = polynomial ? polynomial->Evaluate(pFilm, pRear, lens_source->camera_scale,
+                                                    polynomialStop, ray_time, ray2)
+                             : PolynomialLens::Result::fallback;
+    if (result == PolynomialLens::Result::blocked ||
+        (result == PolynomialLens::Result::fallback && !TraceLensesFromFilm(rFilm, ray2))) {
+      return 0;
+    }
+    Float cosine = unit_vector(rFilm.direction()).xyz.z;
+    Float cos2 = cosine*cosine;
+    weight = cos2*cos2 * exitPupilBoundsArea /
+      (simpleWeighting ? exitPupilBounds[0].Area() : LensRearZ()*LensRearZ());
+  }
+  if (polynomial && polynomial->adapterAxis) {
+    Float mm = .001f*lens_source->camera_scale;
+    Float front = LensFrontZ() + ghost::adapter_length()*mm;
+    auto o = ray2->origin();
+    auto d = unit_vector(ray2->direction());
+    ghost::AdapterRay a{float(o[0]/mm),float(o[1]/mm),float((front-o[2])/mm),
+                        float(d[0]),float(d[1]),float(-d[2])};
+    if (!ghost::reverse_adapter(a, polynomial->adapterAxis)) return 0;
+    *ray2 = Ray(point3f(a.x*mm,a.y*mm,front-a.z*mm),vec3f(a.dx,a.dy,-a.dz),ray_time);
+  }
+  if (polynomial && polynomial->glassAdapter.index) {
+    const auto &glass = polynomial->glassAdapter;
+    Float mm = .001f*lens_source->camera_scale;
+    Float apex = LensFrontZ() + (glass.gap + glass.thickness)*mm;
+    auto o = ray2->origin();
+    auto d = unit_vector(ray2->direction());
+    frontglass::GlassRay r{float(o[0]/mm),float(o[1]/mm),float((apex-o[2])/mm),
+                           float(d[0]),float(d[1]),float(-d[2])};
+    if (!frontglass::reverse_glass(glass,r)) return 0;
+    *ray2 = Ray(point3f(r.x*mm,r.y*mm,apex-r.z*mm),vec3f(r.dx,r.dy,-r.dz),ray_time);
+  }
+  if (polynomial && polynomial->Attachment().model.kind != front::front_none) {
+    const auto &filter = polynomial->Attachment();
+    filter.Apply(*ray2, filter.PlaneZ(LensRearZ(), lens_source->camera_scale));
   }
   // Exact authored pose at this ray's scene time; lens data stay immutable.
   if (scene_camera_track && scene_camera_time) {
@@ -1311,20 +1496,8 @@ Float RealisticCamera::GenerateRay(const CameraSample &sample, Ray *ray2) const 
   }
   *ray2 = ray2->WithDirection(unit_vector(ray2->direction()));
   
-  // Return weighting for _RealisticCamera_ ray
-  Float cosTheta = unit_vector(rFilm.direction()).xyz.z;
-  Float cos4Theta = (cosTheta * cosTheta) * (cosTheta * cosTheta);
-  if (simpleWeighting) {
-    return cos4Theta * exitPupilBoundsArea / exitPupilBounds[0].Area();
-  } else {
-    // Explicit scene-time offsets choose poses, not photographic brightness.
-    // Keep legacy exposure weighting, while a frozen explicit snapshot retains
-    // the unit exposure used by other projections (with ISO still applied).
-    Float exposure = scene_camera_time ? Float(1) : shutterClose-shutterOpen;
-    return exposure *
-      (cos4Theta * exitPupilBoundsArea) / (LensRearZ() * LensRearZ());
-  }
-  return(0);
+  // Explicit scene-time snapshots retain the same photographic exposure.
+  return weight * (simpleWeighting || scene_camera_time ? Float(1) : shutterClose-shutterOpen);
 }
 
 std::unique_ptr<RealisticCamera> RealisticCamera::WithSceneOptics(Float aperture, Float focus) const {
@@ -1340,7 +1513,7 @@ std::unique_ptr<RealisticCamera> RealisticCamera::WithSceneOptics(Float aperture
   auto elements = lens_source->elements;
   auto next = std::make_unique<RealisticCamera>(CameraToWorld, shutterOpen, shutterClose,
     aperture, cam_width, cam_height, focus, simpleWeighting, elements,
-    lens_source->film_size, lens_source->camera_scale, iso, camera_up, CamTransform, lookat);
+    lens_source->film_size, lens_source->camera_scale, iso, camera_up, CamTransform, lookat, polynomial);
   next->lens_source = lens_source;
   next->scene_camera_time = scene_camera_time;
   next->scene_camera_aspect = scene_camera_aspect;
@@ -1394,6 +1567,7 @@ void RealisticCamera::update_focal_distance(Float delta_focus) {
   if(new_fd > 0) {
     focusDistance = focusDistance + delta_focus;
     elementInterfaces.back().thickness = new_fd;
+    if (polynomial && !polynomial->HasAnalyticPupil()) PreparePolynomialPupils();
     // Legacy navigation changes lens spacing without rebuilding pupil bounds.
     // Authored playback must prepare exact optics even if this focus is saved.
     scene_optics_prepared = false;
@@ -1494,6 +1668,7 @@ void RealisticCamera::reset() {
   camera_up = start_camera_up;
   camera_motion_blur_has_range = false;
   elementInterfaces.back().thickness =  FocusThickLens(focusDistance);
+  if (polynomial && !polynomial->HasAnalyticPupil()) PreparePolynomialPupils();
   scene_optics_prepared = false;
 }
 
@@ -1784,6 +1959,7 @@ std::pair<Float, Float> RayCamera::ShutterInterval() const {
 
 void ExportWavefrontCamera(RayCamera &source, WFCamera &out, std::vector<WFVector> &data) {
   auto pack = [](const auto &v) { return WFVector{float(v[0]), float(v[1]), float(v[2]), 0}; };
+  out.polynomial = {};
   out.flip_x = source.get_camera_flip_x();
   out.shutter_unit = source.scene_camera_time ? source.scene_camera_time->shutter_unit : -1;
   out.shutter.z = std::isinf(source.get_shutter_speed()) ? 0 : 1 / source.get_shutter_speed();
@@ -1860,6 +2036,39 @@ void ExportWavefrontCamera(RayCamera &source, WFCamera &out, std::vector<WFVecto
           {float(e.curvatureRadius), float(e.thickness), float(e.eta), float(e.apertureRadius)});
     for (const auto &b : cam->exitPupilBounds)
       data.push_back({float(b.pMin[0]), float(b.pMin[1]), float(b.pMax[0]), float(b.pMax[1])});
+    if (cam->polynomial) {
+      // The front attachment records follow the pupil bounds. The on-disk coefficient layout stays independent.
+      const auto &filter = cam->polynomial->Attachment();
+      const auto &m = filter.model;
+      data.push_back({m.nx, m.ny, m.offset, m.power});
+      float mm = .001f*cam->lens_source->camera_scale;
+      data.push_back({float(filter.PlaneZ(cam->LensRearZ(), cam->lens_source->camera_scale)),
+                      float(cam->polynomial->adapterAxis), mm, float(cam->LensFrontZ()+mm*ghost::adapter_length())});
+      data.push_back({float(m.kind), m.size, m.magnification, m.deviation});
+      const auto &g = cam->polynomial->glassAdapter;
+      data.push_back({float(m.facets), g.index, 0, 0});
+      if (g.index) {
+        data.push_back({g.front,g.back,g.thickness,g.gap});
+        data.push_back({g.radius,float(g.facets),g.slope,g.angle});
+        data.push_back({float(cam->LensFrontZ()+mm*(g.gap+g.thickness)),0,0,0});
+      }
+      if (cam->polynomial->HasAnalyticPupil()) {
+        const auto &m = cam->polynomial->Pupil();
+        const float scale = cam->lens_source->camera_scale;
+        // Negative tag selects a directly sampled pupil. The four records
+        // follow the shared front filter and carry its focused geometry.
+        out.polynomial.x = -1;
+        data.push_back({m.squeeze, m.swirl, m.vignette, m.spherical});
+        data.push_back({m.curvature, m.apodization, m.obstruction, m.shape});
+        data.push_back({m.tiltX, m.tiltY, m.shiftX*scale, m.shiftY*scale});
+        data.push_back({float(.001*scale*cam->lens_source->elements[1]), float(cam->RearElementRadius()),
+                        float(.0005*scale*cam->lens_source->elements[3]), 0});
+      } else {
+        out.polynomial = {float(data.size()), float(cam->lens_source->camera_scale),
+                          float(cam->polynomialStop), float(cam->polynomialPupilRadius)};
+        for (const auto &v : cam->polynomial->Data()) data.push_back({v[0], v[1], v[2], v[3]});
+      }
+    }
     motion(*cam);
   } else
     throw std::runtime_error("Unsupported Metal camera class");

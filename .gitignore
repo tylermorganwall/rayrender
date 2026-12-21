@@ -32,6 +32,8 @@ src/core/wavefront_openpbr_generated.inc
 .sccache-*/
 .vscode/*
 *.png
+!inst/extdata/petzval-portrait/petzval-ghosts.png
+!inst/extdata/petzval-portrait/anamorphic-ghosts.png
 *.exr
 *.pdf
 *.txt
@@ -62,5 +64,6 @@ tools/pbrt
 
 # Keep the rendered model-animation vignette reproducible from the checkout.
 !vignettes/figures/model-animation/*.png
+!vignettes/figures/lens-schematics/*.png
 /vignettes/model-animation.html
 /vignettes/model-animation.R

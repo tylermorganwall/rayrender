@@ -3,7 +3,6 @@
 #include "../core/bvh.h"
 #include "../math/loopsubdiv.h"
 #include "../math/displacement.h"
-#include "../math/calctangents.h"
 #include "../utils/assert.h"
 #include "../math/calcnormals.h"
 #include "../utils/raylog.h"
@@ -40,12 +39,6 @@ trimesh::trimesh(std::string inputfile, std::string basedir, Float scale, Float 
       }
       CalculateNormals(mesh.get());
     }
-    if(displacement_vector) {
-      if(verbose) {
-        Rcpp::message(Rcpp::CharacterVector("* Calculating mesh tangents for vector displacement"));
-      }
-      CalculateTangents(mesh.get());
-    }
     if(verbose) {
       Rcpp::message(Rcpp::CharacterVector("* Displacing mesh"));
     }
@@ -59,7 +52,6 @@ trimesh::trimesh(std::string inputfile, std::string basedir, Float scale, Float 
     }
   }
 
-  // mesh->ValidateMesh();
   size_t n = mesh->nTriangles * 3;
   triangles.objects.reserve(mesh->nTriangles);
   for(size_t i = 0; i < n; i += 3) {

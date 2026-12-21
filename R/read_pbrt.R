@@ -1831,7 +1831,6 @@ pbrt_store_mesh_rows = function(rows, cache) {
     # their existing path. This cache changes storage, not material semantics.
     if (
       !isTRUE(settings$override_material) ||
-        isTRUE(settings$importance_sample_lights) ||
         !identical(settings$subdivision_levels, 0) ||
         !identical(settings$displacement_texture, '') ||
         isTRUE(settings$recalculate_normals) ||
@@ -2168,7 +2167,6 @@ pbrt_batch_mesh_rows = function(rows, file_backed = FALSE) {
           !isTRUE(mat$implicit_sample) &&
           (is.null(mat$openpbr) || mat$openpbr$emission_luminance == 0) &&
           isTRUE(settings$override_material) &&
-          !isTRUE(settings$importance_sample_lights) &&
           identical(settings$subdivision_levels, 0) &&
           identical(settings$displacement_texture, '') &&
           !isTRUE(settings$recalculate_normals) &&

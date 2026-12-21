@@ -1,0 +1,6 @@
+# Petzval-style vortex | rayrender analytic pupil
+focal_length 85
+f_number 2.2
+swirl 7
+vignette 1
+curvature 0.055

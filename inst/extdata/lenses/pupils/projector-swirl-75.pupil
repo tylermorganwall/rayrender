@@ -1,0 +1,6 @@
+# Cinema projector swirl | rayrender analytic pupil
+focal_length 75
+f_number 1.9
+swirl 13
+vignette 0.32
+curvature 0.025

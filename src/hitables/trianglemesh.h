@@ -42,18 +42,19 @@ struct TriangleMesh {
                bool load_materials, bool load_textures, TextureCache& texCache,
                Transform* ObjectToWorld, 
                Transform* WorldToObject, 
-               bool reverseOrientation);
+               bool reverseOrientation, bool face_colors);
   TriangleMesh(float* vertices, 
                int* indices, 
                float* normals, 
                float* texcoords,
-               int numVerts, int numIndices,
+               size_t numVerts, size_t numIndices,
                std::shared_ptr<alpha_texture> alpha,
                std::shared_ptr<bump_texture> bump,
                std::shared_ptr<material> default_material, 
                Transform* ObjectToWorld, 
                Transform* WorldToObject, 
-               bool reverseOrientation, bool calculate_consistent_normals = false);
+               bool reverseOrientation, bool calculate_consistent_normals = false,
+               const std::string& source = "PLY");
   TriangleMesh(Rcpp::List raymesh, bool verbose, bool calculate_consistent_normals,
                bool override_material, bool flip_transmittance,
                std::shared_ptr<alpha_texture> alpha,

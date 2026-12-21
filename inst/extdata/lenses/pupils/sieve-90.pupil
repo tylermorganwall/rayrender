@@ -1,0 +1,5 @@
+# Perforated portrait | rayrender analytic pupil
+focal_length 90
+f_number 2.3
+spherical -0.012
+shape -3
