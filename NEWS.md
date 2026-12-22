@@ -1,4 +1,4 @@
-# rayrender 0.45.0
+# rayrender 0.44.2
 
 ## Bugfixes
 
