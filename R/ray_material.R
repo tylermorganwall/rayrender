@@ -20,9 +20,10 @@ vec_ptype_abbr.ray_material = function(x, ...) {
 
 #' @export
 print.ray_material = function(x, ...) {
-  format_material = function(x) {
+  format_material = function(type) {
+    material_name = get_material_name(type)
     mat_col = switch(
-      x,
+      material_name,
       "diffuse" = cli::col_none,
       "metal" = cli::col_grey,
       "dielectric" = cli::col_blue,
@@ -36,7 +37,7 @@ print.ray_material = function(x, ...) {
       "openpbr" = cli::col_green,
       "translucent" = cli::col_cyan
     )
-    mat_col(sprintf("%s", x))
+    mat_col(material_name)
   }
   num = length(x)
   cat(cli::col_grey(sprintf("ray_material list <%i>\n", num)))
@@ -74,7 +75,7 @@ format_pillar = function(x) {
   format_material = function(x) {
     x_char = get_material_name(x$type)
     mat_col = switch(
-      x$type,
+      x_char,
       "diffuse" = cli::col_none,
       "metal" = cli::col_grey,
       "dielectric" = cli::col_blue,

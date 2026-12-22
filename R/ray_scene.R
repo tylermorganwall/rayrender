@@ -19,6 +19,23 @@ style_subtle = function(x) {
   sprintf("\033[38;5;246m%s\033[39m", x)
 }
 
+#' @param scene A ray_scene object.
+#' @return The number of emissive object rows and attached lights.
+#' @keywords internal
+#' @noRd
+count_scene_lights = function(scene) {
+  light_types = c(get_material_enum("light"), get_material_enum("spotlight"))
+  openpbr_type = get_material_enum("openpbr")
+  is_emissive = function(material) {
+    material$type %in% light_types ||
+      (identical(material$type, openpbr_type) &&
+        material$openpbr$emission_luminance > 0)
+  }
+  sum(vapply(scene$material, is_emissive, logical(1))) +
+    length(attr(scene, "ray_infinite_lights", exact = TRUE)) +
+    length(attr(scene, "ray_lights", exact = TRUE))
+}
+
 #'@export
 print.ray_scene = function(x, ...) {
   if (getOption("ray.ANSI", TRUE) && !is_rendering_in_knitr()) {
@@ -47,9 +64,7 @@ print.ray_scene = function(x, ...) {
   }
   # Count total objects and lights
   total_objects = nrow(x)
-  total_lights = sum(unlist(lapply(x$material, \(x) x$type == "light"))) +
-    length(attr(x, "ray_infinite_lights", exact = TRUE)) +
-    length(attr(x, "ray_lights", exact = TRUE))
+  total_lights = count_scene_lights(x)
 
   # Count each type of object
   shape_counts = table(x$shape)

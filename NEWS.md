@@ -1,3 +1,12 @@
+# rayrender 0.45.0
+
+## Bugfixes
+
+- Scene summaries now count objects with light or spotlight materials and
+  OpenPBR materials with positive emission luminance, along with attached
+  finite and infinite lights.
+- Printing a material now shows its name instead of its numeric identifier.
+
 # rayrender 0.44.1
 
 ## Bugfixes
