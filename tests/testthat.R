@@ -52,18 +52,45 @@ if (nzchar(shard)) {
   stopifnot(shard %in% c("1", "2", "3"),
             nzchar(Sys.getenv("RAYRENDER_COVERAGE_MANIFEST")))
   options(rayrender.coverage.shard = as.integer(shard))
-}
-if (shard %in% c("2", "3")) {
-  # Only the independently seeded argument grid is sharded. The primary
-  # shard still visits every ordinary test file in the existing order.
   Sys.setenv(TESTTHAT_IS_CHECKING = "true")
   options(cli.hyperlink = FALSE)
-  run = test_file(
-    "testthat/test-basic-rendering.R", desc = "render_scene basic options",
-    package = "rayrender", load_package = "installed", stop_on_failure = TRUE,
-    reporter = getOption("testthat.default_check_reporter", "Check")
-  )
-  stopifnot(identical(as.data.frame(run)$test, "render_scene basic options"))
+  cameras = read.delim("testthat/coverage-camera.tsv", quote = "")
+  if (shard == "1") {
+    # Keep the normal suite and grid order. Run the two camera files only
+    # through their individual assignments below, including on this shard.
+    suite = test_check(
+      "rayrender", filter = "integrator|cpp|^(camera-exposure|wavefront-animation)$",
+      invert = TRUE
+    )
+    stopifnot(!any(as.data.frame(suite)$file %in% cameras$file))
+  } else {
+    run = test_file(
+      "testthat/test-basic-rendering.R", desc = "render_scene basic options",
+      package = "rayrender", load_package = "installed", stop_on_failure = TRUE,
+      reporter = getOption("testthat.default_check_reporter", "Check")
+    )
+    stopifnot(identical(as.data.frame(run)$test, "render_scene basic options"))
+  }
+
+  for (i in which(cameras$shard == shard)) {
+    run = test_file(
+      file.path("testthat", cameras$file[i]), desc = cameras$test[i],
+      package = "rayrender", load_package = "installed", stop_on_failure = TRUE,
+      reporter = getOption("testthat.default_check_reporter", "Check")
+    )
+    result = as.data.frame(run)
+    stopifnot(identical(result$file, cameras$file[i]),
+              identical(result$test, cameras$test[i]))
+    # Linux reaches the Metal skip after the exposure tests' CPU assertions.
+    # The Metal-only animation probes can skip before their first assertion.
+    if (result$skipped) {
+      reason = run[[1L]]$results[[result$nb]]$message
+      stopifnot(reason %in% c("Reason: Metal runtime unavailable", "Reason: Metal unavailable"))
+    }
+    stopifnot(result$passed > 0L || (result$skipped && result$file == "test-wavefront-animation.R"))
+    cat(sprintf("camera\t%s %s\t1\n", result$file, result$test),
+        file = Sys.getenv("RAYRENDER_COVERAGE_MANIFEST"), append = TRUE)
+  }
 } else if (!isTRUE(as.logical(Sys.getenv("RAY_COLOR_DEBUG", "false")))) {
   if (isTRUE(as.logical(Sys.getenv("NOT_CRAN", "false")))) {
     test_check("rayrender", filter = c("integrator|cpp"), invert = TRUE)

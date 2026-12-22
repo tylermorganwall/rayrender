@@ -17,6 +17,24 @@ stopifnot(
   identical(system2("git", c("rev-parse", "HEAD"), stdout = TRUE), source_sha)
 )
 
+# Independently enumerate the top-level tests in both files excluded from
+# test_check(). A new, renamed or duplicate test must not silently disappear.
+cameras <- utils::read.delim("tests/testthat/coverage-camera.tsv", quote = "")
+camera_files <- c("test-camera-exposure.R", "test-wavefront-animation.R")
+stopifnot(setequal(cameras$file, camera_files), setequal(cameras$shard, 1:3))
+for (file in camera_files) {
+  expressions <- parse(file.path("tests/testthat", file), keep.source = FALSE)
+  descriptions <- vapply(expressions, function(expr) {
+    stopifnot(is.call(expr), identical(expr[[1L]], quote(test_that)),
+              is.character(expr[[2L]]))
+    expr[[2L]]
+  }, character(1))
+  assigned <- cameras$test[cameras$file == file]
+  if (anyDuplicated(assigned) || !identical(sort(assigned), sort(descriptions))) {
+    stop("Update coverage-camera.tsv to assign each test in ", file, " exactly once")
+  }
+}
+
 if (args[[1L]] == "measure") {
   shard <- Sys.getenv("RAYRENDER_COVERAGE_SHARD")
   stopifnot(shard %in% shard_ids)
@@ -28,7 +46,7 @@ if (args[[1L]] == "measure") {
     allow_failures = FALSE
   )
   cases <- utils::read.delim(
-    Sys.getenv("RAYRENDER_COVERAGE_MANIFEST"), header = FALSE,
+    Sys.getenv("RAYRENDER_COVERAGE_MANIFEST"), header = FALSE, quote = "",
     col.names = c("event", "grid", "index"),
     colClasses = c("character", "character", "integer")
   )
@@ -78,9 +96,12 @@ if (args[[1L]] == "measure") {
     expected_once <- if (i == 1L) {
       c("once bloom_dimensions 2", "once cran_smoke 1")
     }
+    assigned <- cameras[cameras$shard == i, ]
+    expected_camera <- with(assigned, paste("camera", file, test, 1L))
+    expected_manifest <- c(expected_grid, expected_cases, expected_once, expected_camera)
     manifest <- with(part$cases, paste(event, grid, index))
-    if (!identical(sort(manifest), sort(c(expected_grid, expected_cases, expected_once)))) {
-      stop("Coverage shard ", i, " did not complete exactly its assigned render cases")
+    if (!identical(sort(manifest), sort(expected_manifest))) {
+      stop("Coverage shard ", i, " did not complete exactly its assigned render and camera cases")
     }
   }
 

@@ -142,10 +142,10 @@ jobs:
           fi
 
       - name: Preserve failed coverage test snapshots and logs
-        if: ${{ failure() && matrix.shard == 1 }}
+        if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: rayrender-coverage-failures-${{ github.run_attempt }}
+          name: rayrender-coverage-failures-${{ github.run_attempt }}-part-${{ matrix.shard }}
           path: |
             ${{ runner.temp }}/coverage-install/**/*-tests/**/*.Rout*
             ${{ runner.temp }}/coverage-install/**/*-tests/testthat/_snaps/**
