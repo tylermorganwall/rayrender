@@ -1,0 +1,11 @@
+shard	file	test
+1	test-camera-exposure.R	lens selection is retained in authored physical-camera tracks
+1	test-camera-exposure.R	zero-width optics use exposure time without changing the scene clock
+2	test-camera-exposure.R	variable physical snapshots match timeline, still and offline paths
+3	test-camera-exposure.R	fixed physical optics allow authored exposures and preserve random seeks
+1	test-camera-exposure.R	explicit physical-camera snapshots retain brightness independently of pose time
+1	test-camera-exposure.R	authored camera exposure visits interior keys on CPU and Metal
+1	test-camera-exposure.R	projection cuts share snapshot and exposure semantics across render paths
+3	test-wavefront-animation.R	Metal animations retain resources but reset independent frame state
+3	test-wavefront-animation.R	retained Metal sessions handle lens cameras and motion
+3	test-wavefront-animation.R	unsupported Metal animation sampling retains CPU fallback

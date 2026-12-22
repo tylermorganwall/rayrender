@@ -11,6 +11,7 @@ badge](https://tylermorganwall.r-universe.dev/badges/:name)](https://tylermorgan
 badge](https://tylermorganwall.r-universe.dev/badges/rayrender)](https://tylermorganwall.r-universe.dev/rayrender)
 ![cran-badge rayrender
 package](http://www.r-pkg.org/badges/version/rayrender)
+[![Test coverage](https://www.rayrender.net/coverage/coverage.svg)](https://www.rayrender.net/coverage/index.html)
 <!-- badges: end -->
 
 <img src="man/figures/swordsmall.gif" ></img>

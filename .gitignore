@@ -40,7 +40,8 @@ src/core/wavefront_openpbr_generated.inc
 !/.github/rchk/Rcpp-*.txt
 !inst/licenses/cgltf-MIT.txt
 tools/codex/
-inst/examples/
+inst/examples/*
+!inst/examples/procedural-clouds.R
 inst/doc/
 tools/build-pig-assets.R
 revdep/

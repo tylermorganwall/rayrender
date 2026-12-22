@@ -57,8 +57,7 @@ post_process_frame = function(
   if (debug_channel == 1) {
     returnmat = full_array[,, 1]
     returnmat[is.infinite(returnmat)] = NA
-    output_array = (full_array - min(full_array, na.rm = TRUE)) /
-      (max(full_array, na.rm = TRUE) - min(full_array, na.rm = TRUE))
+    output_array = normalize_debug_image(full_array)
     if (write_file) {
       rayimage::ray_write_image(output_array, filename)
     } else if (plot_scene) {
