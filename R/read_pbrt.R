@@ -4377,6 +4377,49 @@ pbrt_environment_image = function(image, transform) {
   output
 }
 
+#' Refine a displaced PLY by one midpoint subdivision
+#'
+#' The PLY reader supplies vertex-aligned UVs. Share new vertices between
+#' adjacent faces so displacement cannot split the mesh along their edges.
+#'
+#' @param mesh A rayvertex PLY mesh with UVs prepared by pbrt_displaced_ply().
+#' @return The refined mesh with vertex normals ready for displacement.
+#' @keywords internal
+#' @noRd
+pbrt_refine_ply_once = function(mesh) {
+  for (i in seq_along(mesh$shapes)) {
+    shape = mesh$shapes[[i]]
+    faces = shape$indices
+    from = as.vector(faces)
+    to = as.vector(faces[, c(2, 3, 1)])
+    edges = paste(pmin(from, to), pmax(from, to))
+    first = !duplicated(edges)
+    mid = matrix(
+      nrow(mesh$vertices[[i]]) + match(edges, edges[first]) - 1L,
+      ncol = 3
+    )
+    for (field in c("vertices", "texcoords")) {
+      values = mesh[[field]][[i]]
+      mesh[[field]][[i]] = rbind(
+        values,
+        (values[from[first] + 1L, , drop = FALSE] +
+          values[to[first] + 1L, , drop = FALSE]) / 2
+      )
+    }
+    shape$indices = rbind(
+      cbind(faces[, 1], mid[, 1], mid[, 3]),
+      cbind(mid[, 1], faces[, 2], mid[, 2]),
+      cbind(mid[, 3], mid[, 2], faces[, 3]),
+      mid
+    )
+    shape$tex_indices = shape$indices
+    shape$material_ids = rep(shape$material_ids, 4L)
+    shape$has_vertex_tex = rep(TRUE, nrow(shape$indices))
+    mesh$shapes[[i]] = shape
+  }
+  rayvertex::smooth_normals_mesh(mesh)
+}
+
 #' @param filename Resolved PLY path.
 #' @param p Shape parameter reader.
 #' @param state Graphics transforms.
@@ -4445,7 +4488,10 @@ pbrt_displaced_ply = function(filename, p, state, material, flipped) {
       "Displacement refinement would exceed two million triangles; increase edgelength before importing."
     )
   }
-  if (levels > 0) {
+  # rayvertex 0.16.1 returns the original mesh for a single pass.
+  if (levels == 1) {
+    mesh = pbrt_refine_ply_once(mesh)
+  } else if (levels > 1) {
     mesh = rayvertex::subdivide_mesh(
       mesh,
       subdivision_levels = levels,

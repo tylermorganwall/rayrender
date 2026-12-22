@@ -369,20 +369,86 @@ test_that("Test debug channels", {
 		"camera",
 		"material"
 	)
-	inputs = expand.grid(depth = 1:6, debug_channels = debug_channels)
-	path_debug = tempfile(
-		pattern = apply(inputs, 1, paste0, collapse = "_"),
-		fileext = ".png"
-	)
-	for (i in seq_len(nrow(inputs))) {
-		generate_cornell() |>
-			render_scene(
-				samples = 1,
-				preview = FALSE,
-				max_depth = inputs$depth[i],
-				debug_channel = inputs$debug_channels[i],
-				filename = path_debug[i]
+	# Compare the decoded PNG to the numerical render. Tempfile suffixes
+	# change every run and shape/material IDs can differ between processes.
+	out = withr::local_tempdir()
+	scale_channel = function(x) {
+		limits = range(x, finite = TRUE)
+		if (diff(limits) == 0) return(x * 0)
+		(x - limits[1]) / diff(limits)
+	}
+	for (channel in debug_channels) {
+		for (depth in 1:6) {
+			label = paste(channel, depth, sep = "-")
+			path = file.path(out, paste0(label, ".png"))
+			image = generate_cornell() |>
+				render_scene(
+					samples = 1,
+					preview = FALSE,
+					plot_scene = FALSE,
+					width = 64, height = 64, parallel = FALSE,
+					max_depth = depth,
+					debug_channel = channel,
+					filename = path
+				)
+			pixels = png::readPNG(path)
+			expect_identical(dim(pixels), dim(image), info = label)
+			expect_true(all(is.finite(pixels)), info = label)
+			expect_gt(diff(range(pixels)), 0, label = label)
+			# Derive display values independently of the post-processing code.
+			linear = switch(channel,
+				depth = , time = , bounces = scale_channel(image),
+				position = , shape = apply(image, 3, scale_channel),
+				direction = (image + 1) / 2,
+				image
 			)
-		expect_snapshot_file(path_debug[i], variant = Sys.info()[["sysname"]])
+			dim(linear) = dim(pixels)
+			linear[is.na(linear)] = 0
+			linear = rayimage::render_convert_colorspace(linear, to_mats = rayimage::CS_SRGB)
+			linear = pmin(pmax(as.array(linear), 0), 1)
+			expected = ifelse(linear <= 0.0031308, 12.92 * linear,
+				1.055 * linear^(1 / 2.4) - 0.055)
+			if (length(dim(pixels)) == 3L && dim(pixels)[3] == 4L) {
+				expected[,, 4] = linear[,, 4]
+			}
+			expect_lt(max(abs(pixels - expected)), 1 / 255, label = label)
+		}
+	}
+})
+
+test_that("constant and missing debug channels write finite PNGs", {
+	path = withr::local_tempfile(fileext = ".png")
+	constant = matrix(7, 2, 2)
+	for (channel in c("depth", "time", "shape", "position")) {
+		raw = post_process_scene(
+			list(r = constant, g = constant, b = constant),
+			iso = 1, use_iso = FALSE, tonemap = "raw", debug_channel = channel,
+			filename = path, plot_scene = FALSE, bloom = FALSE
+		)
+		expect_true(all(raw == 7))
+		expect_true(all(png::readPNG(path) == 0))
+	}
+	missing = matrix(Inf, 2, 2)
+	raw = post_process_scene(
+		list(r = missing, g = missing, b = missing),
+		iso = 1, use_iso = FALSE, tonemap = "raw", debug_channel = "depth",
+		filename = path, plot_scene = FALSE, bloom = FALSE
+	)
+	expect_true(all(is.na(raw)))
+	expect_true(all(png::readPNG(path) == 0))
+	frame = post_process_frame(
+		list(r = missing, g = missing, b = missing),
+		debug_channel = 1, filename = path, tonemap = "raw", plot_scene = FALSE
+	)
+	expect_true(all(is.na(frame)))
+	expect_true(all(png::readPNG(path) == 0))
+	for (channel in c("dpdu", "dpdv")) {
+		raw = post_process_scene(
+			list(r = missing, g = constant, b = constant),
+			iso = 1, use_iso = FALSE, tonemap = "raw", debug_channel = channel,
+			filename = path, plot_scene = FALSE, bloom = FALSE
+		)
+		expect_true(all(is.finite(raw)))
+		expect_true(all(png::readPNG(path)[,, 1] == 0))
 	}
 })

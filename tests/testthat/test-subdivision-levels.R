@@ -90,8 +90,21 @@ test_that('all mesh loaders perform exactly zero, one or two subdivision passes'
       constructor(subdivision_levels = 0, material = light())
     )
   }
+  # rayvertex 0.16.1 does not implement levels 0 and 1. For this isolated
+  # triangle, apply the Loop boundary stencil, then the limit stencil.
+  neighbors = vertices[c(2, 3, 1), ] + vertices[c(3, 1, 2), ]
+  even = 3 / 4 * vertices + 1 / 8 * neighbors
+  odd = (vertices + vertices[c(2, 3, 1), ]) / 2
+  once = rayvertex::construct_mesh(
+    rbind(
+      3 / 5 * even + (odd + odd[c(3, 1, 2), ]) / 5,
+      3 / 5 * odd + (even + even[c(2, 3, 1), ]) / 5
+    ),
+    rbind(c(0, 3, 5), c(3, 1, 4), c(5, 4, 2), c(3, 4, 5))
+  )
+  references = list(mesh, once, rayvertex::subdivide_mesh(mesh, subdivision_levels = 2))
   for (level in 0:2) {
-    reference_mesh = rayvertex::subdivide_mesh(mesh, subdivision_levels = level)
+    reference_mesh = references[[level + 1L]]
     expect_equal(nrow(reference_mesh$shapes[[1]]$indices), 4^level)
     reference = render(raymesh_model(reference_mesh, material = light()))
     for (name in names(constructors)) {
@@ -167,4 +180,23 @@ test_that('PBRT preserves exact subdivision counts and keeps refined meshes out 
     )
     expect_identical(imported$scene$shape, if (level == 0) 'ply' else 'raymesh')
   }
+})
+
+test_that('one PLY displacement pass shares edge midpoints and interpolates UVs', {
+  uv = rbind(c(0, 0), c(1, 0), c(1, 1), c(0, 1))
+  faces = rbind(c(0L, 1L, 2L), c(0L, 2L, 3L))
+  mesh = rayvertex::construct_mesh(
+    cbind(uv, 0), faces, texcoords = uv, tex_indices = faces
+  )
+  refined = pbrt_refine_ply_once(mesh)
+  shape = refined$shapes[[1]]
+  expect_equal(nrow(shape$indices), 8)
+  expect_equal(nrow(refined$vertices[[1]]), 9)
+  expect_equal(refined$vertices[[1]][, 1:2], refined$texcoords[[1]])
+  expect_identical(shape$indices, shape$tex_indices)
+  midpoint = which(rowSums(refined$texcoords[[1]] == 0.5) == 2)
+  expect_length(midpoint, 1)
+  expect_equal(sum(shape$indices == midpoint - 1L), 6)
+  expect_equal(shape$material_ids, rep(mesh$shapes[[1]]$material_ids, 4))
+  expect_no_error(rayvertex::validate_mesh(refined))
 })

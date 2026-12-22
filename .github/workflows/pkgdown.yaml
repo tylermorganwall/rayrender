@@ -149,6 +149,7 @@ jobs:
           path: |
             ${{ runner.temp }}/coverage-install/**/*-tests/**/*.Rout*
             ${{ runner.temp }}/coverage-install/**/*-tests/testthat/_snaps/**
+            tests/testthat/_snaps/**
           if-no-files-found: warn
           retention-days: 14
 

@@ -58,10 +58,12 @@ if (nzchar(shard)) {
   if (shard == "1") {
     # Keep the normal suite and grid order. Run the two camera files only
     # through their individual assignments below, including on this shard.
-    suite = test_check(
+    suite_dir = Sys.getenv("RAYRENDER_COVERAGE_TESTS")
+    stopifnot(nzchar(suite_dir), file.exists(file.path(suite_dir, "testthat.R")))
+    suite = withr::with_dir(suite_dir, test_check(
       "rayrender", filter = "integrator|cpp|^(camera-exposure|wavefront-animation)$",
       invert = TRUE
-    )
+    ))
     stopifnot(!any(as.data.frame(suite)$file %in% cameras$file))
   } else {
     run = test_file(

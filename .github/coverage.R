@@ -38,6 +38,9 @@ for (file in camera_files) {
 if (args[[1L]] == "measure") {
   shard <- Sys.getenv("RAYRENDER_COVERAGE_SHARD")
   stopifnot(shard %in% shard_ids)
+  # --install-tests overlays tests/ on inst/tests/. Run only the checked-out
+  # suite so legacy examples shipped with the package cannot enter discovery.
+  Sys.setenv(RAYRENDER_COVERAGE_TESTS = file.path(source_root, "tests"))
   coverage <- package_coverage(
     type = "tests",
     quiet = FALSE,

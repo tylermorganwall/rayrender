@@ -78,26 +78,14 @@ post_process_scene = function(
     full_array[,, 4] = fliplr(flipud(t(rgb_mat$a)))
   }
   if (debug_channel == 1) {
-    # returnmat = fliplr(t(full_array[,,1]))
     returnmat = full_array[,, 1]
     returnmat[is.infinite(returnmat)] = NA
-    if (is.na(filename)) {
-      if (plot_scene) {
-        rayimage::plot_image(
-          (returnmat - min(returnmat, na.rm = TRUE)) /
-            (max(returnmat, na.rm = TRUE) - min(returnmat, na.rm = TRUE)),
-          new_page = new_page
-        )
-      }
-      return(invisible(attach_path_warnings(returnmat, path_record)))
-    } else {
-      rayimage::ray_write_image(
-        (returnmat - min(returnmat, na.rm = TRUE)) /
-          (max(returnmat, na.rm = TRUE) - min(returnmat, na.rm = TRUE)),
-        filename
-      )
-      return(invisible(attach_path_warnings(returnmat, path_record)))
+    if (!is.na(filename)) {
+      rayimage::ray_write_image(normalize_debug_image(returnmat), filename)
+    } else if (plot_scene) {
+      rayimage::plot_image(normalize_debug_image(returnmat), new_page = new_page)
     }
+    return(invisible(attach_path_warnings(returnmat, path_record)))
   } else if (debug_channel %in% c(2, 3, 4, 5, 17)) {
     if (is.na(filename)) {
       if (plot_scene) {
@@ -120,22 +108,9 @@ post_process_scene = function(
     }
   } else if (debug_channel %in% c(10, 13)) {
     full_array_ret = full_array
-    full_array[,, 1][is.infinite(full_array[,, 1])] = max(full_array[,, 1][
-      !is.infinite(full_array[,, 1])
-    ])
-    full_array[,, 2][is.infinite(full_array[,, 2])] = max(full_array[,, 2][
-      !is.infinite(full_array[,, 2])
-    ])
-    full_array[,, 3][is.infinite(full_array[,, 3])] = max(full_array[,, 3][
-      !is.infinite(full_array[,, 3])
-    ])
-
-    full_array[,, 1] = (full_array[,, 1] - min(full_array[,, 1])) /
-      (max(full_array[,, 1]) - min(full_array[,, 1]))
-    full_array[,, 2] = (full_array[,, 2] - min(full_array[,, 2])) /
-      (max(full_array[,, 2]) - min(full_array[,, 2]))
-    full_array[,, 3] = (full_array[,, 3] - min(full_array[,, 3])) /
-      (max(full_array[,, 3]) - min(full_array[,, 3]))
+    for (channel in 1:3) {
+      full_array[,, channel] = normalize_debug_image(full_array[,, channel])
+    }
     if (is.na(filename)) {
       if (plot_scene) {
         rayimage::plot_image(full_array, new_page = new_page)
@@ -160,12 +135,7 @@ post_process_scene = function(
     return(invisible(attach_path_warnings(full_array_ret, path_record)))
   } else if (debug_channel %in% c(12, 14, 15, 16)) {
     full_array_ret = full_array
-    full_array[is.infinite(full_array)] = max(full_array[
-      !is.infinite(full_array)
-    ])
-
-    full_array = (full_array - min(full_array)) /
-      (max(full_array) - min(full_array))
+    full_array = normalize_debug_image(full_array)
     if (is.na(filename)) {
       if (plot_scene) {
         rayimage::plot_image(full_array, new_page = new_page)
@@ -200,6 +170,11 @@ post_process_scene = function(
       is.finite(exposure_adjustment)
   ) {
     full_array[,, 1:3] = full_array[,, 1:3] * exposure_adjustment
+  }
+  # Singular surface derivatives can produce infinite components. Remove
+  # them before color conversion can spread NaNs to the other channels.
+  if (debug_channel %in% c(6, 7)) {
+    full_array[!is.finite(full_array)] = 0
   }
   full_array = full_array |>
     rayimage::ray_read_image(
@@ -283,6 +258,29 @@ post_process_scene = function(
     }
   }
   return(invisible(attach_path_warnings(full_array, path_record)))
+}
+
+#' Normalize a scalar debug image for display
+#'
+#' Keep missing pixels and constant channels black without altering the
+#' numerical data returned by the renderer.
+#'
+#' @param image Matrix or array of raw debug values.
+#' @return A finite image with the input dimensions and values in [0, 1].
+#' @keywords internal
+#' @noRd
+normalize_debug_image = function(image) {
+  finite = is.finite(image)
+  if (any(finite)) {
+    bounds = range(image[finite])
+    if (bounds[2] > bounds[1]) {
+      image[finite] = (image[finite] - bounds[1]) / diff(bounds)
+      image[!finite] = as.numeric(is.infinite(image[!finite]))
+      return(image)
+    }
+  }
+  image[] = 0
+  image
 }
 
 #' Apply bloom to a linear RGB image before tone mapping
