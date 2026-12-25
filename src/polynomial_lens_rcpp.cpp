@@ -29,7 +29,8 @@ std::shared_ptr<const PolynomialLens> ReadPolynomialLens(Rcpp::NumericMatrix des
     for (double value : s)
       if (!std::isfinite(float(value))) Rcpp::stop("Front attachment settings must be finite.");
     if (s[0] != std::floor(s[0]) ||
-        s[0] < double(front::front_closeup) || s[0] > double(front::front_prism) ||
+        s[0] < static_cast<double>(front::front_closeup) ||
+        s[0] > static_cast<double>(front::front_prism) ||
         s[1] < 0 || s[4] <= 0 || s[5] < 0 || s[6] <= 0 || s[7] < 0 || s[7] >= 90 ||
         s[8] != std::floor(s[8]) || s[8] < 2 || s[8] > 32)
       Rcpp::stop("Invalid front attachment settings.");
