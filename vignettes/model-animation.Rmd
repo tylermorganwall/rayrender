@@ -10,7 +10,8 @@ vignette: >
   %\VignetteEncoding{UTF-8}
 ---
 
-```{r setup, include=FALSE}
+<!-- pkgdown also tangles a temporary copy outside the vignette directory. -->
+```{r setup, include=FALSE, purl=Sys.getenv("IN_PKGDOWN") != "true"}
 knitr::opts_chunk$set(collapse = TRUE, comment = "#>", out.width = "100%",
                      fig.align = "center")
 knitr::read_chunk("scripts/model-animation.R")

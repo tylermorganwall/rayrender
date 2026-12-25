@@ -16,12 +16,13 @@ test_that("Metal fallback preserves the existing CPU result", {
       progress = FALSE,
       denoise = FALSE,
       min_variance = 0,
+      sample_method = "stratified",
       lookfrom = c(0, 0, 4),
       max_depth = 3
     )
   }
   cpu = render('nee')
-  expect_warning(gpu <- render('metal'), 'procedural.*CPU NEE')
+  expect_warning(gpu <- render('metal'), 'stratified sampling.*CPU NEE')
   expect_false(attr(gpu, 'wavefront')$used)
   expect_identical(as.numeric(gpu), as.numeric(cpu))
 })

@@ -25,7 +25,8 @@ test_that("Test rendering with and without OIDN", {
 
 test_that("Test rendering with and without OIDN, snapshot", {
 	set.seed(1)
-	path = tempfile(fileext = ".png")
+	out = withr::local_tempdir()
+	path = file.path(out, "cornell.png")
 	generate_cornell() |>
 		render_scene(
 			samples = 16,
@@ -36,7 +37,7 @@ test_that("Test rendering with and without OIDN, snapshot", {
 	expect_snapshot_file(path, variant = Sys.info()[["sysname"]])
 	if (rayrender:::cppdef_HAS_OIDN()) {
 		set.seed(1)
-		path_oidn = tempfile(pattern = "oidn", fileext = ".png")
+		path_oidn = file.path(out, "oidn.png")
 
 		generate_cornell() |>
 			render_scene(samples = 16, preview = FALSE, filename = path_oidn)
@@ -47,7 +48,8 @@ test_that("Test rendering with and without OIDN, snapshot", {
 test_that("Test different rendering integrator types, snapshot", {
 	set.seed(1)
 	types = c("rtiow", "nee", "basic")
-	paths = tempfile(pattern = types, fileext = ".png")
+	out = withr::local_tempdir()
+	paths = file.path(out, paste0(types, ".png"))
 	for (i in seq_along(types)) {
 		set.seed(1)
 		generate_cornell() |>
@@ -62,10 +64,7 @@ test_that("Test different rendering integrator types, snapshot", {
 	}
 	if (rayrender:::cppdef_HAS_OIDN()) {
 		types_oidn = c("rtiow", "nee", "basic")
-		paths_oidn = tempfile(
-			pattern = paste0("denoise_", types_oidn),
-			fileext = ".png"
-		)
+		paths_oidn = file.path(out, paste0("denoise_", types_oidn, ".png"))
 
 		for (i in seq_along(types)) {
 			set.seed(1)
