@@ -41,6 +41,7 @@ Suggests:
     spData,
     dplyr,
     Rvcg,
+    terra,
     testthat (>= 3.2.3),
     tibble,
     tree3d,

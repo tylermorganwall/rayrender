@@ -64,7 +64,8 @@ render_animation(
   f_number = NULL,
   focal_length = NULL,
   camera_flip_x = FALSE,
-  shutter_speed = NULL
+  shutter_speed = NULL,
+  texture_cache_mb = 256
 )
 }
 \arguments{
@@ -290,6 +291,9 @@ accepts one value per row for focal length, f-number and ISO.}
 
 \item{shutter_speed}{Default `NULL`. Override the fraction of frame motion
 sampled by a legacy shutter using its reciprocal.}
+
+\item{texture_cache_mb}{Default `256`. Shared memory budget in MiB for
+\code{\link{texture_tiled}()} pages and their mapping table, from 1 to 16384.}
 }
 \value{
 Invisibly, a list of frame results. Retained frames are image arrays;

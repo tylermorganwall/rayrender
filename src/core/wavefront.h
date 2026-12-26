@@ -11,6 +11,7 @@
 #include <skymodelr/prague_metal.h>
 namespace skymodelr { class PragueMetalSnapshot; }
 
+class VirtualTextureCache;
 class hitable_list;
 class RayCamera;
 class adaptive_sampler;
@@ -223,6 +224,7 @@ struct WavefrontScene {
   std::vector<WFMaterial> materials;
   std::vector<WFTexture> textures;
   std::vector<WFVector> texels;
+  std::shared_ptr<VirtualTextureCache> tiled;
   std::vector<WFSurface> surfaces{WFSurface()};
   // Graphs=1, surface context=2, bump=4, alpha=8, general media=16,
   // invisible area emitters=64, finite light BVH=128, guided random walks=256,

@@ -551,6 +551,7 @@ inline point3f calculate_ao(const Ray& r, hitable *world, hitable_list *hlist,
   return((bg));
 }
 
+class VirtualTextureCache;
 void debug_scene(size_t numbercores, size_t nx, size_t ny, size_t ns, int debug_channel,
                  Float min_variance, size_t min_adaptive_size, 
                  RayMatrix& rgb_output,
@@ -562,7 +563,7 @@ void debug_scene(size_t numbercores, size_t nx, size_t ny, size_t ns, int debug_
                  hitable_list& world, hitable_list& hlist,
                  Float clampval, size_t max_depth, size_t roulette_active,
                  vec3f light_dir, Float preview_exponent, random_gen& rng, Float sample_dist,
-                 bool keep_colors, point3f backgroundhigh);
+                 bool keep_colors, point3f backgroundhigh, VirtualTextureCache *tiled = nullptr);
 
 
 

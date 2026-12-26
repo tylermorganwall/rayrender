@@ -26,6 +26,7 @@
 #include "math/transform.h"
 #include "math/transformcache.h"
 #include "materials/texturecache.h"
+#include "materials/virtualtexture.h"
 #include "utils/debug.h"
 #include "core/bvh.h"
 #include "core/PreviewDisplay.h"
@@ -443,7 +444,7 @@ List render_animation_rcpp(List scene, List camera_info, List scene_info, List r
     // Image dimensions and color-space metadata do not belong on filenames.
     // Keep the small diagnostics independently of the released pixel storage.
     for (const char* name : {"path_warnings", "path_warning_log", "volume_statistics",
-                             "wavefront", "animation_timing"}) {
+                             "wavefront", "animation_timing", "texture_cache"}) {
       if (frame_output.hasAttribute(name)) result.attr(name) = frame_output.attr(name);
     }
     output_frames[output_frame_index++] = result;
@@ -472,6 +473,8 @@ List render_animation_rcpp(List scene, List camera_info, List scene_info, List r
   
   //Initialize texture cache
   TextureCache texCache;
+  if (render_info.containsElementNamed("texture_cache_mb"))
+    texCache.texture_cache_mb = as<double>(render_info["texture_cache_mb"]);
   
   hitable_list imp_sample_objects;
   if(integrator_type == IntegratorType::ShadowRays) {
@@ -505,6 +508,7 @@ List render_animation_rcpp(List scene, List camera_info, List scene_info, List r
                                                   instance_importance_sampled,
                                                   texture_idx,
                                                   verbose, rng, nullptr, time_origin, scene_time);
+  if (texCache.tiled) texCache.tiled->Prepare();
   if (scene_time && benchmark_timing) scene_time->compile_seconds =
     std::chrono::duration<double>(std::chrono::steady_clock::now()-compile_started).count();
   bool has_atmosphere = render_info.containsElementNamed("has_atmosphere") &&
@@ -743,7 +747,7 @@ List render_animation_rcpp(List scene, List camera_info, List scene_info, List r
                   false, cam.get(), fov,
                   world, imp_sample_objects, 
                   clampval, max_depth, roulette_active,
-                  preview_light_direction, preview_exponent, *rng_for_frame, sample_dist, keep_colors, backgroundhigh);
+                  preview_light_direction, preview_exponent, *rng_for_frame, sample_dist, keep_colors, backgroundhigh, texCache.tiled.get());
       List temp = List::create(_["r"] = rgb_output.ConvertRcpp(0), 
                                _["g"] = rgb_output.ConvertRcpp(1), 
                                _["b"] = rgb_output.ConvertRcpp(2));
@@ -756,6 +760,7 @@ List render_animation_rcpp(List scene, List camera_info, List scene_info, List r
       RObject frame_output = post_process_frame(temp, debug_channel, frame_filename, 
                          as<std::string>(tonemap(0)), bloom,
                          transparent_background, write_current_image, plot_scene);
+      if (texCache.tiled) frame_output.attr("texture_cache") = texCache.TiledReport();
       if (scene_time && benchmark_timing)
         frame_output.attr("animation_timing") = AnimationTimingToR(*scene_time);
       store_frame_output(frame_output, frame_filename, write_current_image);
@@ -902,7 +907,7 @@ List render_animation_rcpp(List scene, List camera_info, List scene_info, List r
                    false, frame_cam, fov,
                    world, imp_sample_objects,
                    clampval, max_depth, roulette_active, *preview_display,
-                   integrator_type, rng_for_frame, &wavefront_report, &animation_wavefront);
+                   integrator_type, rng_for_frame, &wavefront_report, &animation_wavefront, texCache.tiled.get());
         terminated = preview_display->terminate;
       } else {
         PreviewDisplay d(nx, ny, preview, false, 
@@ -923,7 +928,7 @@ List render_animation_rcpp(List scene, List camera_info, List scene_info, List r
                    progress_bar, sample_method, stratified_x, stratified_y,
                    false, frame_cam, fov,
                    world, imp_sample_objects,
-                   clampval, max_depth, roulette_active, d, integrator_type, rng_for_frame, &wavefront_report, &animation_wavefront);
+                   clampval, max_depth, roulette_active, d, integrator_type, rng_for_frame, &wavefront_report, &animation_wavefront, texCache.tiled.get());
         terminated = d.terminate;
       }
 #else
@@ -948,7 +953,7 @@ List render_animation_rcpp(List scene, List camera_info, List scene_info, List r
                    false, frame_cam, fov,
                    world, imp_sample_objects,
                    clampval, max_depth, roulette_active, *preview_display,
-                   integrator_type, rng_for_frame, &wavefront_report, &animation_wavefront);
+                   integrator_type, rng_for_frame, &wavefront_report, &animation_wavefront, texCache.tiled.get());
         terminated = preview_display->terminate;
       } else {
         PreviewDisplay d(nx,ny, preview, false, 
@@ -966,7 +971,7 @@ List render_animation_rcpp(List scene, List camera_info, List scene_info, List r
                    progress_bar, sample_method, stratified_x, stratified_y,
                    false, frame_cam,  fov,
                    world, imp_sample_objects,
-                   clampval, max_depth, roulette_active, d, integrator_type, rng_for_frame, &wavefront_report, &animation_wavefront);
+                   clampval, max_depth, roulette_active, d, integrator_type, rng_for_frame, &wavefront_report, &animation_wavefront, texCache.tiled.get());
         terminated = d.terminate;
       }
 #endif
@@ -1022,6 +1027,7 @@ List render_animation_rcpp(List scene, List camera_info, List scene_info, List r
       attach_frame_overlays(temp, frame_cam);
       RObject frame_output = post_process_frame(temp, debug_channel, frame_filename, as<std::string>(tonemap(0)), bloom,
                        transparent_background, write_current_image, plot_scene);
+      if (texCache.tiled) frame_output.attr("texture_cache") = texCache.TiledReport();
       if (wavefront_report.requested)
         frame_output.attr("wavefront") = WavefrontReportToR(wavefront_report, temp);
       if (scene_time && benchmark_timing)
@@ -1042,6 +1048,7 @@ List render_animation_rcpp(List scene, List camera_info, List scene_info, List r
       attach_frame_overlays(temp, frame_cam);
       RObject frame_output = post_process_frame(temp, debug_channel, frame_filename, as<std::string>(tonemap(0)), bloom,
                        transparent_background, write_current_image, plot_scene);
+      if (texCache.tiled) frame_output.attr("texture_cache") = texCache.TiledReport();
       if (wavefront_report.requested)
         frame_output.attr("wavefront") = WavefrontReportToR(wavefront_report, temp);
       if (scene_time && benchmark_timing)

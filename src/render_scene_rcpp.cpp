@@ -27,6 +27,7 @@
 #include "utils/debug.h"
 
 #include "materials/texturecache.h"
+#include "materials/virtualtexture.h"
 #include "hitables/box.h"
 #include "hitables/sphere.h"
 #include "core/PreviewDisplay.h"
@@ -159,6 +160,8 @@ List render_scene_rcpp(List scene, List camera_info, List scene_info, List rende
   
   //Initialize texture cache
   TextureCache texCache;
+  if (render_info.containsElementNamed("texture_cache_mb"))
+    texCache.texture_cache_mb = as<double>(render_info["texture_cache_mb"]);
 
   //Initialize output matrices
   RayMatrix rgb_output(nx,ny, 3);
@@ -322,6 +325,7 @@ List render_scene_rcpp(List scene, List camera_info, List scene_info, List rende
                                                    verbose, 
                                                    rng, nullptr,
                                                    time_origin, scene_time);
+  if (texCache.tiled) texCache.tiled->Prepare();
   if (scene_time && benchmark_timing) scene_time->compile_seconds =
     std::chrono::duration<double>(std::chrono::steady_clock::now()-compile_started).count();
   if (scene_time) scene_time->UpdateGeometry(time_origin, 0, shutteropen, shutterclose);
@@ -515,7 +519,7 @@ List render_scene_rcpp(List scene, List camera_info, List scene_info, List rende
                 world, imp_sample_objects, 
                 clampval, max_depth, roulette_active,
                 preview_light_direction, preview_exponent, rng, sample_dist, keep_colors,
-                backgroundhigh);
+                backgroundhigh, texCache.tiled.get());
   } else {
     pathtracer(numbercores, nx, ny, ns, debug_channel,
                min_variance, min_adaptive_size,
@@ -525,7 +529,7 @@ List render_scene_rcpp(List scene, List camera_info, List scene_info, List rende
                progress_bar, sample_method, stratified_x, stratified_y,
                verbose, cam.get(),  fov,
                world, imp_sample_objects,
-               clampval, max_depth, roulette_active, Display, integrator_type, nullptr, &wavefront_report);
+               clampval, max_depth, roulette_active, Display, integrator_type, nullptr, &wavefront_report, nullptr, texCache.tiled.get());
     fov = cam->get_fov();
   }
   const double trace_seconds = benchmark_timing ?
@@ -661,6 +665,7 @@ List render_scene_rcpp(List scene, List camera_info, List scene_info, List rende
 
   PRINT_CURRENT_MEMORY("After cleanup");
   
+  if (texCache.tiled) final_image.attr("texture_cache") = texCache.TiledReport();
   texCache.ReportPtex(verbose);
   return(final_image);
 }

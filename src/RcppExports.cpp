@@ -309,6 +309,20 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// write_texture_pyramid
+void write_texture_pyramid(std::string path, int width, int height, int side, Rcpp::Function window, bool srgb);
+RcppExport SEXP _rayrender_write_texture_pyramid(SEXP pathSEXP, SEXP widthSEXP, SEXP heightSEXP, SEXP sideSEXP, SEXP windowSEXP, SEXP srgbSEXP) {
+BEGIN_RCPP
+    Rcpp::traits::input_parameter< std::string >::type path(pathSEXP);
+    Rcpp::traits::input_parameter< int >::type width(widthSEXP);
+    Rcpp::traits::input_parameter< int >::type height(heightSEXP);
+    Rcpp::traits::input_parameter< int >::type side(sideSEXP);
+    Rcpp::traits::input_parameter< Rcpp::Function >::type window(windowSEXP);
+    Rcpp::traits::input_parameter< bool >::type srgb(srgbSEXP);
+    write_texture_pyramid(path, width, height, side, window, srgb);
+    return R_NilValue;
+END_RCPP
+}
 // usd_inspect_native
 SEXP usd_inspect_native(SEXP filename, SEXP selectors, SEXP properties);
 RcppExport SEXP _rayrender_usd_inspect_native(SEXP filenameSEXP, SEXP selectorsSEXP, SEXP propertiesSEXP) {
@@ -370,6 +384,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_rayrender_ghost_transfers_rcpp", (DL_FUNC) &_rayrender_ghost_transfers_rcpp, 6},
     {"_rayrender_render_animation_rcpp", (DL_FUNC) &_rayrender_render_animation_rcpp, 13},
     {"_rayrender_render_scene_rcpp", (DL_FUNC) &_rayrender_render_scene_rcpp, 4},
+    {"_rayrender_write_texture_pyramid", (DL_FUNC) &_rayrender_write_texture_pyramid, 6},
     {"_rayrender_usd_inspect_native", (DL_FUNC) &_rayrender_usd_inspect_native, 3},
     {"_rayrender_usd_author_native", (DL_FUNC) &_rayrender_usd_author_native, 2},
     {"_rayrender_usd_instance_quaternions_native", (DL_FUNC) &_rayrender_usd_instance_quaternions_native, 2},

@@ -184,6 +184,19 @@ uint32_t Graph(const TextureNode &root) {
       instruction.height=description.seed; // Color encoding, applied after GPU filtering.
       scene.texture_features |= 4; // Ray differentials select atlas mip levels.
     }
+    if (description.tiled) {
+      scene.tiled = description.cache;
+      scene.texture_features |= 4 | 8192; // Ray differentials and demand-paged images.
+      instruction.offset = scene.texels.size();
+      instruction.width = description.tiled->side;
+      instruction.height = description.tiled->levels.size();
+      for (auto &level : description.tiled->levels) {
+        WFVector info;
+        static_assert(sizeof(info) == sizeof(level));
+        std::memcpy(&info, &level, sizeof(info));
+        scene.texels.push_back(info);
+      }
+    }
     if (description.image) {
       const auto &image = *description.image;
       auto uploaded = graph_images.find(&image);

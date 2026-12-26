@@ -18,6 +18,7 @@
 #include "../hitables/trimesh.h"
 #include "../materials/openpbr.h"
 #include "../materials/texturegraph.h"
+#include "../materials/virtualtexture.h"
 #include "../materials/ptextexture.h"
 #include "../volumes/boundary.h"
 #include "../volumes/subsurface.h"

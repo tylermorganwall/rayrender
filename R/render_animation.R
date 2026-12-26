@@ -185,6 +185,8 @@ animation_default_plot_scene = function(
 #' @param screen_line Default `NULL`. Screen-space lines created with `screen_line()`,
 #'   or a list of line specifications. Endpoints are projected for each frame;
 #'   line width stays fixed in pixels and the specified occlusion mode is preserved.
+#' @param texture_cache_mb Default `256`. Shared memory budget in MiB for
+#'   \code{\link{texture_tiled}()} pages and their mapping table, from 1 to 16384.
 #' @return Invisibly, a list of frame results. Retained frames are image arrays;
 #'   otherwise each result is its filename, or `NA_character_` if no file was
 #'   written. Per-frame diagnostic attributes are preserved on either result.
@@ -337,7 +339,8 @@ render_animation = function(
   f_number = NULL,
   focal_length = NULL,
   camera_flip_x = FALSE,
-  shutter_speed = NULL
+  shutter_speed = NULL,
+  texture_cache_mb = 256
 ) {
   if (!is.null(shutter_speed)) {
     validate_shutter_speed(shutter_speed)
@@ -358,6 +361,7 @@ render_animation = function(
   if (!is.null(saved_call)) {
     return(do.call(render_animation, saved_call))
   }
+  texture_cache_mb = texture_cache_size(texture_cache_mb)
   animation_motion_blur = match.arg(animation_motion_blur)
   if (
     !is.logical(async_write) || length(async_write) != 1L || is.na(async_write)
@@ -532,6 +536,7 @@ render_animation = function(
     )
     if (camera_batch_metadata_compatible(cameras)) {
       return(render_camera_batch(
+        texture_cache_mb = texture_cache_mb,
         animation_motion_blur = animation_motion_blur,
         return_frames = return_frames,
         async_write = async_write,
@@ -582,6 +587,7 @@ render_animation = function(
     )
     output = lapply(cameras, function(cam) {
       render_animation_camera(
+        texture_cache_mb = texture_cache_mb,
         animation_motion_blur = animation_motion_blur,
         return_frames = return_frames,
         async_write = async_write,
@@ -631,6 +637,7 @@ render_animation = function(
   }
 
   render_animation_camera(
+    texture_cache_mb = texture_cache_mb,
     animation_motion_blur = animation_motion_blur,
     return_frames = return_frames,
     async_write = async_write,
@@ -720,7 +727,8 @@ render_animation_camera = function(
   return_frames = TRUE,
   async_write = FALSE,
   screen_text = NULL,
-  screen_line = NULL
+  screen_line = NULL,
+  texture_cache_mb = 256
 ) {
   if (!inherits(camera, "ray_camera")) {
     stop("camera must inherit from class 'ray_camera'")
@@ -806,6 +814,7 @@ render_animation_camera = function(
     screen_text,
     screen_line
   )
+  render_info$texture_cache_mb = texture_cache_mb
   render_info$animation_motion_blur = animation_motion_blur
   render_info["return_frames"] = list(return_frames)
   render_info$benchmark_timing = isTRUE(getOption(
@@ -861,12 +870,12 @@ render_animation_camera = function(
         write_file,
         plot_scene
       )
-      attr(output, "wavefront") = attr(image, "wavefront")
       if (isFALSE(return_frames) || (is.null(return_frames) && write_file)) {
-        if (write_file) filename_str[i] else NA_character_
-      } else {
-        output
+        output = if (write_file) filename_str[i] else NA_character_
       }
+      attr(output, "texture_cache") = attr(image, "texture_cache")
+      attr(output, "wavefront") = attr(image, "wavefront")
+      output
     })
     return(invisible(writer$finish(frames)))
   }
@@ -933,7 +942,8 @@ render_camera_batch = function(
   return_frames = TRUE,
   async_write = FALSE,
   screen_text = NULL,
-  screen_line = NULL
+  screen_line = NULL,
+  texture_cache_mb = 256
 ) {
   if (!camera_batch_metadata_compatible(cameras)) {
     stop(
@@ -1022,6 +1032,7 @@ render_camera_batch = function(
     screen_text,
     screen_line
   )
+  render_info$texture_cache_mb = texture_cache_mb
   render_info$animation_motion_blur = animation_motion_blur
   render_info["return_frames"] = list(return_frames)
   render_info$benchmark_timing = isTRUE(getOption(

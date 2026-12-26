@@ -6,12 +6,14 @@
 #include <unordered_map>
 #include <cstdint>
 
+class VirtualTextureCache;
+struct TiledImage;
 class TextureNode;
 class PtexTextureResource;
 // Cold, renderer-independent description of an immutable node. Consumers can
 // compile a graph without retaining R objects or changing its CPU evaluator.
 struct TextureNodeDescription {
-  enum Operation { Constant, Mix, Scale, Power, Channel, Direction, Checker, Gradient, Noise, Image, Ptex };
+  enum Operation { Constant, Mix, Scale, Power, Channel, Direction, Checker, Gradient, Noise, Image, Ptex, Tiled };
   Operation operation = Constant;
   const TextureNode *children[3]{};
   point3f value{0}, scale{1}, offset{0};
@@ -20,6 +22,8 @@ struct TextureNodeDescription {
   bool flag = false;
   std::shared_ptr<const DecodedTextureImage> image;
   std::shared_ptr<const PtexTextureResource> ptex;
+  std::shared_ptr<VirtualTextureCache> cache;
+  const TiledImage *tiled = nullptr;
 };
 
 // Immutable nodes have scalar or linear RGB output. Scalar nodes replicate their

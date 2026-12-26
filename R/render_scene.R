@@ -202,6 +202,8 @@
 #' @param start_frame Default `1`. First camera frame to render when using an animated camera.
 #' @param end_frame Default `NA`. Last camera frame to render when using an animated camera. If `NA`, renders through the final frame.
 #' @param mode Default `"auto"`. Rendering mode. `"auto"` renders a still image for static cameras and an animation for animated cameras.
+#' @param texture_cache_mb Default `256`. Shared memory budget in MiB for
+#'   \code{\link{texture_tiled}()} pages and their mapping table, from 1 to 16384.
 #' @export
 #' @importFrom  grDevices col2rgb
 #' @return A pathtraced image to the current device, or an image saved to a file. Invisibly returns the
@@ -520,7 +522,8 @@ render_scene = function(
   shutter_offsets = NULL,
   animation_motion_blur = c("full", "placement"),
   f_number = NULL,
-  focal_length = NULL
+  focal_length = NULL,
+  texture_cache_mb = 256
 ) {
   saved_call = saved_scene_render_call(
     scene,
@@ -531,6 +534,7 @@ render_scene = function(
   if (!is.null(saved_call)) {
     return(do.call(render_scene, saved_call))
   }
+  texture_cache_mb = texture_cache_size(texture_cache_mb)
   animation_motion_blur = match.arg(animation_motion_blur)
   timing = resolve_scene_timing(
     time,
@@ -712,6 +716,7 @@ render_scene = function(
     }
     if (length(batch_blockers) == 0) {
       return(render_camera_batch(
+        texture_cache_mb = texture_cache_mb,
         animation_motion_blur = animation_motion_blur,
         scene = scene,
         cameras = cameras,
@@ -761,6 +766,7 @@ render_scene = function(
     }
     output = lapply(cameras, function(cam) {
       render_scene(
+        texture_cache_mb = texture_cache_mb,
         animation_motion_blur = animation_motion_blur,
         scene = scene,
         width = width,
@@ -818,6 +824,7 @@ render_scene = function(
       (render_mode == "preview" && nrow(selected_camera$motion) > 1)
   ) {
     return(render_animation_camera(
+      texture_cache_mb = texture_cache_mb,
       animation_motion_blur = animation_motion_blur,
       scene = scene,
       camera = selected_camera,
@@ -1049,6 +1056,7 @@ HAS_OIDN: %s
   }
   scene_info = scene_list$scene_info
   render_info = scene_list$render_info
+  render_info$texture_cache_mb = texture_cache_mb
   render_info$animation_motion_blur = animation_motion_blur
   render_info$benchmark_timing = isTRUE(getOption("rayrender.benchmark_timing"))
   render_info$transparent_background = transparent_background
@@ -1179,6 +1187,7 @@ HAS_OIDN: %s
   attr(return_array, "bvh_build_count") = attr(rgb_mat, "bvh_build_count")
   attr(return_array, "trace_seconds") = attr(rgb_mat, "trace_seconds")
   attr(return_array, "animation_timing") = attr(rgb_mat, "animation_timing")
+  attr(return_array, "texture_cache") = attr(rgb_mat, "texture_cache")
   attr(return_array, "wavefront") = attr(rgb_mat, "wavefront")
   attr(return_array, "timeline") = attr(rgb_mat, "timeline")
 

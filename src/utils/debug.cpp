@@ -1,4 +1,5 @@
 #include "debug.h"
+#include "../materials/virtualtexture.h"
 #include "RProgress.h"
 #include "../core/adaptivesampler.h"
 
@@ -14,7 +15,25 @@ void debug_scene(size_t numbercores, size_t nx, size_t ny, size_t ns, int debug_
                 hitable_list& world, hitable_list& hlist,
                 Float clampval, size_t max_depth, size_t roulette_active,
                 vec3f light_dir, Float preview_exponent, random_gen& rng, Float sample_dist,
-                bool keep_colors, point3f backgroundhigh) {
+                bool keep_colors, point3f backgroundhigh, VirtualTextureCache *tiled) {
+  // Material and color diagnostics bypass the path tracer. Replay the same
+  // rays after gathering pages, leaving other debug passes untouched.
+  if (tiled) {
+    auto seed = rng;
+    tiled->BeginView();
+    do {
+      rng = seed;
+      rgb_output.reset();
+      normalOutput.reset();
+      albedoOutput.reset();
+      debug_scene(numbercores, nx, ny, ns, debug_channel, min_variance, min_adaptive_size,
+                  rgb_output, normalOutput, albedoOutput, progress_bar, sample_method,
+                  stratified_x, stratified_y, verbose, cam, fov, world, hlist, clampval,
+                  max_depth, roulette_active, light_dir, preview_exponent, rng,
+                  sample_dist, keep_colors, backgroundhigh);
+    } while (tiled->Refine(false));
+    return;
+  }
   Environment pkg = Environment::namespace_env("rayrender");
   Function print_time = pkg["print_time"];
   if(debug_channel == 1) {

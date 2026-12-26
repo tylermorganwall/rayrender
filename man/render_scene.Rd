@@ -67,7 +67,8 @@ render_scene(
   shutter_offsets = NULL,
   animation_motion_blur = c("full", "placement"),
   f_number = NULL,
-  focal_length = NULL
+  focal_length = NULL,
+  texture_cache_mb = 256
 )
 }
 \arguments{
@@ -331,6 +332,9 @@ measured at infinity before front attachments. Use either this or
 \item{focal_length}{Default `NULL`. Focal length in mm. The zoom ID moves
 its lens groups. Other glass designs scale uniformly. A motion track
 accepts one value per row for focal length, f-number and ISO.}
+
+\item{texture_cache_mb}{Default `256`. Shared memory budget in MiB for
+\code{\link{texture_tiled}()} pages and their mapping table, from 1 to 16384.}
 }
 \value{
 A pathtraced image to the current device, or an image saved to a file. Invisibly returns the

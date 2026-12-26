@@ -97,6 +97,10 @@ render_scene_rcpp <- function(scene, camera_info, scene_info, render_info) {
     .Call(`_rayrender_render_scene_rcpp`, scene, camera_info, scene_info, render_info)
 }
 
+write_texture_pyramid <- function(path, width, height, side, window, srgb) {
+    invisible(.Call(`_rayrender_write_texture_pyramid`, path, width, height, side, window, srgb))
+}
+
 usd_inspect_native <- function(filename, selectors, properties) {
     .Call(`_rayrender_usd_inspect_native`, filename, selectors, properties)
 }

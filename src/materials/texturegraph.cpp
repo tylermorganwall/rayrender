@@ -1,5 +1,6 @@
 #include "texturegraph.h"
 #include "ptextexture.h"
+#include "virtualtexture.h"
 #include "../hitables/hitable.h"
 #include <algorithm>
 #include <cmath>
@@ -275,6 +276,48 @@ public:
   }
 };
 
+class TiledNode final : public TextureNode {
+  Mapping mapping;
+  bool repeat;
+  std::shared_ptr<VirtualTextureCache> cache;
+  const TiledImage *image;
+public:
+  TiledNode(const Rcpp::List& p, TextureCache& images, bool scalar)
+      : TextureNode(scalar), mapping(Rcpp::as<Rcpp::List>(p["coordinates"])) {
+    auto wrap = Rcpp::as<std::string>(p["wrap"]);
+    if (mapping.space != "uv" || (wrap != "repeat" && wrap != "clamp"))
+      Rcpp::stop("Tiled images require UV coordinates and repeat or clamp wrapping.");
+    repeat = wrap == "repeat";
+    if (!images.tiled) images.tiled = std::make_shared<VirtualTextureCache>(images.texture_cache_mb);
+    cache = images.tiled;
+    image = &cache->Open(Rcpp::as<std::string>(p["filename"]));
+  }
+  TextureNodeDescription Describe() const override {
+    TextureNodeDescription out;
+    mapping.Describe(out);
+    out.operation = TextureNodeDescription::Tiled;
+    out.cache = cache;
+    out.tiled = image;
+    out.flag = repeat;
+    return out;
+  }
+  point3f Evaluate(const TextureEvalContext& h) const override {
+    const auto &m = image->levels.front();
+    const auto &d = h.footprint;
+    // Transform both UV derivative vectors exactly as the coordinates,
+    // omitting translation. Measure their lengths in full-resolution texels.
+    auto length = [&](Float du, Float dv) {
+      Float x = du * mapping.scale[0], y = dv * mapping.scale[1];
+      return std::hypot((mapping.cosine*x - mapping.sine*y) * m.width,
+                        (mapping.sine*x + mapping.cosine*y) * m.height);
+    };
+    Float span = d.valid ? std::max(length(d.dudx,d.dvdx), length(d.dudy,d.dvdy)) : 1;
+    point3f p = mapping.Map(h);
+    auto rgb = cache->Sample(*image, p[0], p[1], std::log2(std::max(Float(1), span)), repeat);
+    return scalar ? point3f((rgb[0]+rgb[1]+rgb[2])/3) : point3f(rgb[0], rgb[1], rgb[2]);
+  }
+};
+
 class Image final : public TextureNode {
   Mapping mapping;
   int width, height;
@@ -362,6 +405,7 @@ std::shared_ptr<const TextureNode> TextureGraphBuilder::Build(const Rcpp::List& 
     node = std::make_shared<Direction>(n, Rcpp::as<bool>(p["absolute"]), space == "object");
   } else if (op == "checker") node = std::make_shared<Pattern>(p, child("a"), child("b"));
   else if (op == "gradient" || op == "noise") node = std::make_shared<Pattern>(p);
+  else if (op == "tiled") node = std::make_shared<TiledNode>(p, images, scalar);
   else if (op == "image") node = std::make_shared<Image>(p, images, scalar);
   else if (op == "ptex") node = std::make_shared<PtexNode>(p, images, scalar);
   else Rcpp::stop("Unknown texture graph operation: " + op);

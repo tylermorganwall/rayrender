@@ -10,7 +10,7 @@ R"MSL(
     float3 position, object_position, normal, object_normal;
     float4 footprint; // dudx, dvdx, dudy, dvdy; zero means no differentials.
     int face_index;
-    device atomic_uint *ptex_failures;
+    device Counts *counters;
   };
   static_assert(sizeof(Surface) == 240, "wavefront surface ABI mismatch");
   Surface motion_surface(Surface s, MotionContext m, uint id) {
@@ -32,10 +32,10 @@ R"MSL(
   }
   TextureContext surface_context(Triangle t, float3 bary, float3 position,
                                  device const Surface *surfaces, MotionContext motion = {},
-                                 device atomic_uint *ptex_failures = nullptr) {
+                                 device Counts *counters = nullptr) {
     TextureContext h =
         texture_context(bary.x * t.uv01.xy + bary.y * t.uv01.zw + bary.z * t.uv2.xy, position);
-    h.ptex_failures = ptex_failures;
+    h.counters = counters;
     h.normal = t.geometric.xyz;
     h.face_index = (t.flags & 64) ? as_type<int>(t.uv2.z) : -1;
     if (texture_features & 2) {
@@ -108,8 +108,8 @@ R"MSL(
     if (h.face_index < 0 || uint(h.face_index) >= t.width) {
       // Only count on the device. The host reports after the command buffer
       // completes, including lookups from alpha, bump and emitter textures.
-      if (h.ptex_failures)
-        atomic_fetch_add_explicit(h.ptex_failures, 1, memory_order_relaxed);
+      if (h.counters)
+        atomic_fetch_add_explicit(&h.counters->ptex_failed, 1, memory_order_relaxed);
       return float3(0);
     }
     uint4 face=as_type<uint4>(texels[t.offset+uint(h.face_index)]);
@@ -141,6 +141,53 @@ R"MSL(
           (x ? f.x : 1-f.x)*(y ? f.y : 1-f.y);
     }
     return result;
+  }
+  // Same page indices and pixel-center convention as VirtualTextureCache::Sample.
+  // The resident arena is stable for the entire command. Only feedback is writable.
+  struct TileEntry { uint offset; atomic_uint requested; };
+  float3 tiled_level(Texture t, float2 uv, uint desired, bool repeat, device Counts *counts,
+                     device const float4 *texels) {
+    device TileEntry *entries = reinterpret_cast<device TileEntry *>(counts + 1);
+    device const half4 *pixels = reinterpret_cast<device const half4 *>(counts);
+    for (uint l = desired; l < t.height; ++l) {
+      uint4 m = as_type<uint4>(texels[t.offset + l]);
+      float2 p = float2(uv.x, 1 - uv.y) * float2(m.xy) - .5f;
+      int2 lower = int2(floor(p)), size = int2(m.xy);
+      float2 w = fract(p);
+      uint stride = max(m.x, m.y) <= min(128u, t.width) ? m.x : t.width;
+      float3 value = 0;
+      bool available = true;
+      uint previous = UINT_MAX;
+      for (uint tap = 0; tap < 4; ++tap) {
+        int2 sample = lower + int2(tap & 1, tap >> 1);
+        uint2 a = uint2(repeat ? (sample % size + size) % size : clamp(sample, int2(0), size - 1));
+        uint id = m.z + (a.y / t.width) * m.w + a.x / t.width;
+        if (counts->feedback && l == desired && id != previous && max(m.x, m.y) > min(128u, t.width)) {
+          atomic_store_explicit(&entries[id].requested, 1u, memory_order_relaxed);
+          previous = id;
+        }
+        uint offset = entries[id].offset;
+        if (!offset) { available = false; continue; }
+        uint i = offset + (a.y % t.width) * stride + a.x % t.width;
+        value += float3(pixels[i].xyz) * ((tap & 1 ? w.x : 1 - w.x) * (tap & 2 ? w.y : 1 - w.y));
+      }
+      if (available) return value;
+    }
+    return 0;
+  }
+  float3 tiled_image(Texture t, TextureContext h, float2 uv, bool repeat, device const float4 *texels) {
+    if (!h.counters || !all(isfinite(uv))) return 0;
+    uv = repeat ? fract(uv) : clamp(uv, 0.f, 1.f);
+    float2 size = float2(as_type<uint4>(texels[t.offset]).xy);
+    float2x2 rotation(float2(t.b.w, t.a.w), float2(-t.a.w, t.b.w));
+    float2 dx = size * (rotation * (h.footprint.xy * t.b.xy));
+    float2 dy = size * (rotation * (h.footprint.zw * t.b.xy));
+    float lod = min(float(t.height - 1), float(h.counters->mip_bias) +
+                    log2(max(1.f, max(length(dx), length(dy)))));
+    if (!isfinite(lod)) return 0;
+    float3 a = tiled_level(t, uv, uint(lod), repeat, h.counters, texels);
+    if (fract(lod) == 0) return a;
+    return mix(a, tiled_level(t, uv, uint(lod) + 1, repeat, h.counters, texels), fract(lod));
   }
   float3 graph_value(Texture root, TextureContext h, device const Texture *textures,
                      device const float4 *texels) {
@@ -206,6 +253,10 @@ R"MSL(
         result = image_centers(t, p.xy, flag, texels);
         if (scalar)
           result = float3(dot(result, float3(1.f / 3)));
+        break;
+      case 11:
+        if (texture_features & 8192) result = tiled_image(t, h, p.xy, flag, texels);
+        if (scalar) result = float3(dot(result, float3(1.f/3)));
         break;
       case 10:
         result=ptex_atlas(t,h,texels);

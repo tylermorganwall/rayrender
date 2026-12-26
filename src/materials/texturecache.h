@@ -26,12 +26,15 @@ struct DecodedTextureImage {
   std::vector<point3f> pixels;
 };
 
+class VirtualTextureCache;
 class PtexRuntime;
 class PtexTextureResource;
 
 class TextureCache {
 public:
-  TextureCache() = default;
+  double texture_cache_mb = 256;
+  std::shared_ptr<VirtualTextureCache> tiled;
+  Rcpp::List TiledReport() const;
   ~TextureCache();
   std::shared_ptr<const PtexTextureResource> LookupPtex(const std::string& filename);
   void ReportPtex(bool verbose);

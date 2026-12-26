@@ -1,6 +1,7 @@
 #include "wavefront_medium_probe.h"
 #include "sobol_directions.h"
 #include "wavefront.h"
+#include "../materials/virtualtexture.h"
 #include "wavefront_deformation.h"
 #include "wavefront_motion.h"
 #include <skymodelr/prague.hpp>
@@ -395,7 +396,17 @@ public:
     buffers[8] = Buffer(capacity * 4);
     buffers[9] = Buffer(capacity * 32);
     buffers[10] = Buffer(capacity * 144);
-    buffers[11] = Buffer(9 * sizeof(uint32_t));
+    if (scene.tiled) {
+      // Reuse the writable counter binding. The shared arena outlives every
+      // command in this session, including on cancellation and CPU fallback.
+      buffers[11] = [kernels.device newBufferWithBytesNoCopy:scene.tiled->Storage()
+                                                    length:scene.tiled->StorageBytes()
+                                                   options:MTLResourceStorageModeShared
+                                               deallocator:nil];
+      if (!buffers[11]) throw MetalError("tiled texture cache allocation", nil);
+    } else {
+      buffers[11] = Buffer(12 * sizeof(uint32_t));
+    }
     buffers[13] = Buffer(capacity * 4);
     buffers[14] = kernels.directions;
     buffers[15] = kernels.blue;

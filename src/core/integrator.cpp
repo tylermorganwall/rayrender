@@ -1,5 +1,6 @@
 #include "../core/integrator.h"
 #include "wavefront.h"
+#include "../materials/virtualtexture.h"
 #include "full_pose_shutter.h"
 
 #include "../math/RayMatrix.h"
@@ -37,9 +38,11 @@ void pathtracer(std::size_t numbercores, std::size_t nx, std::size_t ny, std::si
                 hitable_list& world, hitable_list& hlist,
                 Float clampval, std::size_t max_depth, std::size_t roulette_active,
                 PreviewDisplay& display, IntegratorType integrator_type, random_gen* rng_override,
-                WavefrontReport* wavefront_report, WavefrontContext* retained_wavefront) {
+                WavefrontReport* wavefront_report, WavefrontContext* retained_wavefront,
+                VirtualTextureCache* tiled) {
   display.volume_scene = hlist.volume_scene;
   display.InitializeNavigation(&world);
+  if (tiled) tiled->BeginView();
   WavefrontContext local_wavefront;
   auto &context = retained_wavefront ? *retained_wavefront : local_wavefront;
   auto &wavefront_scene = context.scene;
@@ -566,6 +569,7 @@ void pathtracer(std::size_t numbercores, std::size_t nx, std::size_t ny, std::si
   auto reset_render_state = [&]() {
     adaptive_pixel_sampler.reset();
     adaptive_pixel_sampler_small.reset();
+    if (tiled && wavefront_report) wavefront_report->completed_samples = 0;
     display.ResetPreviewExposure();
 #ifdef HAS_OIDN
     display.InvalidateOidnAux();
@@ -578,7 +582,22 @@ void pathtracer(std::size_t numbercores, std::size_t nx, std::size_t ny, std::si
   auto restart_after_preview_change = [&]() {
     bool atmosphere = display.ConsumeAtmosphereChange();
     bool timeline = display.ConsumeTimelineChange();
-    if(!atmosphere && !timeline && cam == display.cam && fov == display.cam->get_fov()) return false;
+    if(!atmosphere && !timeline && cam == display.cam && fov == display.cam->get_fov()) {
+      if (!tiled) return false;
+      // Navigation edits a camera in place. DrawImage resets both films on
+      // movement, so a pointer comparison alone cannot identify a new view.
+      if (!adaptive_pixel_sampler.max_s) {
+        // Start a read for the just-drawn view even during continuous input.
+        // The next pass will keep only requests shared with the new camera.
+        if (tiled->Pending()) tiled->Refine(true);
+        tiled->BeginView();
+      } else if (tiled->Pending() && tiled->Refine(true)) {
+        reset_render_state();
+        return true;
+      }
+      return false;
+    }
+    if (tiled) tiled->BeginView();
     // Interactive and timeline projection cuts replace the camera after the old batch
     // has finished. All subsequent workers capture this newly published view.
     cam = display.cam;
@@ -601,10 +620,19 @@ void pathtracer(std::size_t numbercores, std::size_t nx, std::size_t ny, std::si
   };
 
   auto render_sample = [&](size_t s) {
-    const bool complete = display.write_fast_output ? render_fast_preview_sample(s) : render_full_sample(s);
-    if (!complete) {
-      finish_preview_termination(s);
-      return false;
+    const bool navigating = display.preview && display.interactive &&
+                            !(display.deferred_render && display.render_requested);
+    // Offline, a deterministic first pass doubles as the visibility query.
+    // Replay it with the same seeds after loading, even for a one-sample image.
+    for (;;) {
+      bool complete = display.write_fast_output ? render_fast_preview_sample(s) : render_full_sample(s);
+      if (!complete) {
+        finish_preview_termination(s);
+        return false;
+      }
+      if (!tiled || navigating || !tiled->Pending() || !tiled->Refine(false)) break;
+      shutter.Restore();
+      reset_render_state();
     }
 #ifdef HAS_OIDN
     denoise_preview(s + 1);
@@ -647,6 +675,7 @@ void pathtracer(std::size_t numbercores, std::size_t nx, std::size_t ny, std::si
       }
 
       display.write_fast_output = false;
+      if (tiled) tiled->BeginView();
       reset_render_state();
 
       for(size_t s = 0; s < static_cast<size_t>(ns); s = adaptive_pixel_sampler.max_s) {
@@ -670,6 +699,7 @@ void pathtracer(std::size_t numbercores, std::size_t nx, std::size_t ny, std::si
         restart_after_preview_change();
         if(!display.render_requested) {
           preview_sample = 0;
+          if (tiled) tiled->BeginView();
           reset_render_state();
           break;
         }
@@ -683,14 +713,15 @@ void pathtracer(std::size_t numbercores, std::size_t nx, std::size_t ny, std::si
     }
   } else {
     for(size_t s = 0; s < static_cast<size_t>(ns) ||
-        (display.timeline && display.preview && display.interactive && !display.terminate);
+        ((display.timeline || (tiled && tiled->Pending())) &&
+         display.preview && display.interactive && !display.terminate);
         s = adaptive_pixel_sampler.max_s) {
       Rcpp::checkUserInterrupt();
       if(display.PollCloseEvent()) {
         finish_preview_termination(s);
         break;
       }
-      if(s >= ns && display.timeline) {
+      if(s >= ns && (display.timeline || (tiled && tiled->Pending()))) {
 #ifdef HAS_OIDN
         // A paused timeline can switch denoising without taking another sample.
         if (!display.HasDenoisedPreview()) denoise_preview(s);
