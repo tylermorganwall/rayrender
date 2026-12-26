@@ -28,12 +28,14 @@ public:
 
   // A pass reports the desired pages even on a cache hit. At a camera change
   // old requests lose priority but the tiles themselves stay reusable.
-  void BeginView();
+  void BeginView(bool navigating = false);
+  bool ResolveBeforeCommit() const;
   bool Refine(bool interactive);
   bool Pending() const;
   struct Report {
     size_t files = 0, pages = 0, resident = 0, bytes = 0, budget = 0;
     size_t loads = 0, evictions = 0, restarts = 0, requests = 0;
+    size_t retraced_pixels = 0;
     uint32_t mip_bias = 0;
   } stats;
 

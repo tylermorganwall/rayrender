@@ -194,14 +194,20 @@ build_texture_pyramid = function(
 #' The first sample of each view selects the working set, including secondary
 #' rays. If it cannot fit, the renderer retries with coarser levels.
 #'
-#' Interactive previews load tiles in the background. Once the requested
-#' detail arrives, the renderer discards the coarse samples and starts fresh.
+#' Interactive previews show a coarse sample and accept camera input while
+#' tiles load in the background. Accumulation restarts when detail arrives.
 #' Offline renders resolve the first pass before accumulating final samples.
-#' Later rays outside that working set use resident detail. Inspect
-#' `attr(image, "texture_cache")` for allocation, cumulative page loads,
-#' evictions, restarts and the current view's extra mip levels (`mip_bias`).
-#' The cache budget covers the table and resident texels. File metadata,
-#' decoder workspace and temporary transfer batches are additional.
+#' Metal retries only pixels that needed missing tiles, unless the mip bias
+#' changes for the entire view. CPU renders repeat the full pass. Later rays
+#' outside that working set use resident detail.
+#'
+#' Inspect `attr(image, "texture_cache")` for allocation, cumulative page
+#' loads, evictions, refinement restarts and the current view's extra mip
+#' levels (`mip_bias`). `retraced_pixels` counts cumulative pixel retries
+#' before Metal commits samples, including whole passes on bias changes.
+#' It is zero on the CPU. The cache budget covers the table and resident
+#' texels. File metadata, decoder workspace, temporary transfer batches and
+#' Metal's miss flags (four bytes per pixel) and retry list are additional.
 #' @examples
 #' # The descriptor retains a file reference, so keep it until rendering ends.
 #' file = tempfile(fileext = ".exr")

@@ -42,7 +42,11 @@ void pathtracer(std::size_t numbercores, std::size_t nx, std::size_t ny, std::si
                 VirtualTextureCache* tiled) {
   display.volume_scene = hlist.volume_scene;
   display.InitializeNavigation(&world);
-  if (tiled) tiled->BeginView();
+  auto navigating = [&display] {
+    return display.preview && display.interactive &&
+           !(display.deferred_render && display.render_requested);
+  };
+  if (tiled) tiled->BeginView(navigating());
   WavefrontContext local_wavefront;
   auto &context = retained_wavefront ? *retained_wavefront : local_wavefront;
   auto &wavefront_scene = context.scene;
@@ -590,14 +594,14 @@ void pathtracer(std::size_t numbercores, std::size_t nx, std::size_t ny, std::si
         // Start a read for the just-drawn view even during continuous input.
         // The next pass will keep only requests shared with the new camera.
         if (tiled->Pending()) tiled->Refine(true);
-        tiled->BeginView();
+        tiled->BeginView(navigating());
       } else if (tiled->Pending() && tiled->Refine(true)) {
         reset_render_state();
         return true;
       }
       return false;
     }
-    if (tiled) tiled->BeginView();
+    if (tiled) tiled->BeginView(navigating());
     // Interactive and timeline projection cuts replace the camera after the old batch
     // has finished. All subsequent workers capture this newly published view.
     cam = display.cam;
@@ -620,17 +624,15 @@ void pathtracer(std::size_t numbercores, std::size_t nx, std::size_t ny, std::si
   };
 
   auto render_sample = [&](size_t s) {
-    const bool navigating = display.preview && display.interactive &&
-                            !(display.deferred_render && display.render_requested);
-    // Offline, a deterministic first pass doubles as the visibility query.
-    // Replay it with the same seeds after loading, even for a one-sample image.
+    // Metal resolves offline misses before committing pixels to the film.
+    // CPU paths write to the film directly and still need a full replay.
     for (;;) {
       bool complete = display.write_fast_output ? render_fast_preview_sample(s) : render_full_sample(s);
       if (!complete) {
         finish_preview_termination(s);
         return false;
       }
-      if (!tiled || navigating || !tiled->Pending() || !tiled->Refine(false)) break;
+      if (!tiled || navigating() || !tiled->Pending() || !tiled->Refine(false)) break;
       shutter.Restore();
       reset_render_state();
     }
@@ -644,6 +646,13 @@ void pathtracer(std::size_t numbercores, std::size_t nx, std::size_t ny, std::si
     return true;
   };
 
+  // A stationary preview would discard every sample rendered while the
+  // first view's tile batches are in flight. Keep pumping camera input
+  // instead. Movement resets max_s, so the next view renders immediately.
+  auto waiting_for_tiles = [&]() {
+    return tiled && navigating() && adaptive_pixel_sampler.max_s && tiled->Pending();
+  };
+
   print_time(verbose, "Allocating sampler" );
   if(display.deferred_render) {
     size_t preview_sample = 0;
@@ -654,6 +663,15 @@ void pathtracer(std::size_t numbercores, std::size_t nx, std::size_t ny, std::si
         if(display.PollCloseEvent()) {
           finish_preview_termination(preview_sample);
           break;
+        }
+        if (waiting_for_tiles()) {
+          size_t last = adaptive_pixel_sampler.max_s - 1;
+          display.DrawImage(adaptive_pixel_sampler, adaptive_pixel_sampler_small,
+                            last, pb, false, 0, &world, rng_interactive);
+          restart_after_preview_change();
+          preview_sample = adaptive_pixel_sampler.max_s;
+          std::this_thread::sleep_for(std::chrono::milliseconds(2));
+          continue;
         }
         if (!render_sample(preview_sample)) break;
         if (display.preview) shutter.Restore();
@@ -699,7 +717,7 @@ void pathtracer(std::size_t numbercores, std::size_t nx, std::size_t ny, std::si
         restart_after_preview_change();
         if(!display.render_requested) {
           preview_sample = 0;
-          if (tiled) tiled->BeginView();
+          if (tiled) tiled->BeginView(true);
           reset_render_state();
           break;
         }
@@ -721,7 +739,7 @@ void pathtracer(std::size_t numbercores, std::size_t nx, std::size_t ny, std::si
         finish_preview_termination(s);
         break;
       }
-      if(s >= ns && (display.timeline || (tiled && tiled->Pending()))) {
+      if(waiting_for_tiles() || (s >= ns && display.timeline)) {
 #ifdef HAS_OIDN
         // A paused timeline can switch denoising without taking another sample.
         if (!display.HasDenoisedPreview()) denoise_preview(s);
@@ -731,7 +749,7 @@ void pathtracer(std::size_t numbercores, std::size_t nx, std::size_t ny, std::si
         // sample. DrawImage takes the index of the last completed sample.
         size_t last = s ? s - 1 : 0;
         display.DrawImage(adaptive_pixel_sampler, adaptive_pixel_sampler_small,
-                          last, pb, false, 1, &world, rng_interactive);
+                          last, pb, false, std::min(1.f, float(s) / ns), &world, rng_interactive);
         restart_after_preview_change();
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
         continue;

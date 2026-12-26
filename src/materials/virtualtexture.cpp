@@ -75,6 +75,7 @@ struct VirtualTextureCache::State {
   size_t bytes = 0, clock = 0, slot_pixels = 0, capacity = 0;
   std::unique_ptr<void, decltype(&std::free)> storage{nullptr, &std::free};
   Header *header = nullptr;
+  bool navigating = false;
   Entry *entries = nullptr;
   Pixel *pixels = nullptr;
   std::vector<uint32_t> slots;
@@ -219,7 +220,12 @@ RGB VirtualTextureCache::Sample(const TiledImage &image, float u, float v, float
   return a;
 }
 
-void VirtualTextureCache::BeginView() {
+bool VirtualTextureCache::ResolveBeforeCommit() const {
+  return !state->navigating && Pending();
+}
+
+void VirtualTextureCache::BeginView(bool navigating) {
+  state->navigating = navigating;
   auto &s = *state;
   s.header->bias = stats.mip_bias = 0;
   s.header->feedback = 1;
@@ -325,5 +331,6 @@ Rcpp::List TextureCache::TiledReport() const {
       Rcpp::_["resident"] = double(r.resident), Rcpp::_["bytes"] = double(r.bytes),
       Rcpp::_["budget"] = double(r.budget), Rcpp::_["loads"] = double(r.loads),
       Rcpp::_["evictions"] = double(r.evictions), Rcpp::_["requests"] = double(r.requests),
+      Rcpp::_["retraced_pixels"] = double(r.retraced_pixels),
       Rcpp::_["restarts"] = double(r.restarts), Rcpp::_["mip_bias"] = int(r.mip_bias));
 }

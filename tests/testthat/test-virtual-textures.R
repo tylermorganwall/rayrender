@@ -4,6 +4,7 @@
 #' @param samples Default `1L`. Samples per pixel.
 #' @param debug Default `"none"`. Optional diagnostic channel.
 #' @param budget Default `1`. Texture memory budget in MiB.
+#' @param x Default `0`. Horizontal offset of the panel.
 #' @return Deterministic render with cache statistics.
 #' @keywords internal
 #' @noRd
@@ -13,11 +14,12 @@ render_tiled_panel = function(
   backend = "nee",
   samples = 1L,
   debug = "none",
-  budget = 1
+  budget = 1,
+  x = 0
 ) {
   withr::local_options(list(cores = 2L))
   set.seed(126)
-  scene = xy_rect(xwidth = 2, ywidth = 2, material = diffuse(texture))
+  scene = xy_rect(x = x, xwidth = 2, ywidth = 2, material = diffuse(texture))
   scene = add_infinite_light(
     scene,
     disk_light(
@@ -127,6 +129,7 @@ test_that("a wider UV footprint filters high frequencies before shading", {
   expect_gt(stats$mip_bias, 0)
   expect_lte(stats$bytes, 1024^2)
   expect_lt(stats$restarts, 8)
+  expect_equal(stats$retraced_pixels, 0)
 })
 
 test_that("animation reuses tiles and evicts prior views within one shared budget", {
@@ -172,7 +175,7 @@ test_that("animation reuses tiles and evicts prior views within one shared budge
   expect_true(all(vapply(cache, function(x) x$bytes <= 1024^2, TRUE)))
 })
 
-test_that("Metal uses tiled images directly and replays the visibility pass", {
+test_that("Metal retries only pixels missing tiled data unless the mip bias changes", {
   file = withr::local_tempfile(fileext = ".exr")
   full = withr::local_tempfile(fileext = ".exr")
   x = outer(1:256, 1:256, "+") %% 2
@@ -192,8 +195,35 @@ test_that("Metal uses tiled images directly and replays the visibility pass", {
   reference = texture_mix(texture_image(full, wrap = "clamp"), t, weight = 0)
   expected = render_tiled_panel(reference, backend = "metal", samples = 4)
   expect_equal(as.numeric(near), as.numeric(expected), tolerance = 1e-5)
+  # Shift the panel so half the rays miss the surface altogether.
+  partial = render_tiled_panel(t, backend = "metal", samples = 4, x = 1)
+  expected = render_tiled_panel(
+    reference,
+    backend = "metal",
+    samples = 4,
+    x = 1
+  )
+  retraced = attr(partial, "texture_cache")$retraced_pixels
+  expect_gt(retraced, 0)
+  expect_lt(retraced, 48^2)
+  expect_equal(attr(partial, "wavefront")$completed_samples, 4)
+  expect_equal(as.numeric(partial), as.numeric(expected), tolerance = 1e-5)
   far = render_tiled_panel(t, span = 1.9, backend = "metal")
   expect_lt(sd(far[,, 1]), .02)
+
+  large = withr::local_tempfile(fileext = ".exr")
+  build_texture_pyramid(outer(1:512, 1:512, "+") %% 2, large, 64)
+  limited = render_tiled_panel(
+    texture_tiled(large),
+    span = 1.9,
+    samples = 64,
+    backend = "metal"
+  )
+  stats = attr(limited, "texture_cache")
+  expect_gt(stats$mip_bias, 0)
+  expect_gte(stats$retraced_pixels, 48^2 * stats$mip_bias)
+  expect_lte(stats$bytes, stats$budget)
+  expect_lt(sd(limited[,, 1]), .02)
 })
 
 test_that("GeoTIFF windows preserve RGB orientation and normalize byte samples", {

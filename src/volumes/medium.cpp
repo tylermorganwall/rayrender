@@ -322,6 +322,15 @@ GridMedium::GridMedium(const Rcpp::List &d) : Medium(d) {
         !(majorants.lo[a] < majorants.hi[a]))
       throw std::runtime_error(
           "Grid bounds must be finite, ordered, and representable as float values.");
+  // Tighten the density bound for large fields without spending more than
+  // one extra float per four voxels (apart from the existing 16^3 minimum).
+  // The interpolation halo below is still required on every cell face.
+  while (majorants.resolution < 64) {
+    const size_t next = 2 * majorants.resolution;
+    if (next * next * next > density.values.size() / 4)
+      break;
+    majorants.resolution = int(next);
+  }
   int r = majorants.resolution;
   majorants.density.resize(r * r * r);
   for (int z = 0; z < r; ++z)

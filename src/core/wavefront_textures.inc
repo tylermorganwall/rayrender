@@ -11,6 +11,7 @@ R"MSL(
     float4 footprint; // dudx, dvdx, dudy, dvdy; zero means no differentials.
     int face_index;
     device Counts *counters;
+    device atomic_uint *miss;
   };
   static_assert(sizeof(Surface) == 240, "wavefront surface ABI mismatch");
   Surface motion_surface(Surface s, MotionContext m, uint id) {
@@ -24,7 +25,7 @@ R"MSL(
     return s;
   }
   TextureContext texture_context(float2 uv, float3 position) {
-    return {uv, position, position, float3(0, 1, 0), float3(0, 1, 0), float4(0), -1, nullptr};
+    return {uv, position, position, float3(0, 1, 0), float3(0, 1, 0), float4(0), -1, nullptr, nullptr};
   }
   float3 object_point(Surface s, float3 p) {
     return float3(dot(s.inverse[0], float4(p, 1)), dot(s.inverse[1], float4(p, 1)),
@@ -32,10 +33,12 @@ R"MSL(
   }
   TextureContext surface_context(Triangle t, float3 bary, float3 position,
                                  device const Surface *surfaces, MotionContext motion = {},
-                                 device Counts *counters = nullptr) {
+                                 device Counts *counters = nullptr,
+                                 device atomic_uint *miss = nullptr) {
     TextureContext h =
         texture_context(bary.x * t.uv01.xy + bary.y * t.uv01.zw + bary.z * t.uv2.xy, position);
     h.counters = counters;
+    h.miss = miss;
     h.normal = t.geometric.xyz;
     h.face_index = (t.flags & 64) ? as_type<int>(t.uv2.z) : -1;
     if (texture_features & 2) {
@@ -145,8 +148,9 @@ R"MSL(
   // Same page indices and pixel-center convention as VirtualTextureCache::Sample.
   // The resident arena is stable for the entire command. Only feedback is writable.
   struct TileEntry { uint offset; atomic_uint requested; };
-  float3 tiled_level(Texture t, float2 uv, uint desired, bool repeat, device Counts *counts,
+  float3 tiled_level(Texture t, float2 uv, uint desired, bool repeat, TextureContext h,
                      device const float4 *texels) {
+    device Counts *counts = h.counters;
     device TileEntry *entries = reinterpret_cast<device TileEntry *>(counts + 1);
     device const half4 *pixels = reinterpret_cast<device const half4 *>(counts);
     for (uint l = desired; l < t.height; ++l) {
@@ -167,7 +171,14 @@ R"MSL(
           previous = id;
         }
         uint offset = entries[id].offset;
-        if (!offset) { available = false; continue; }
+        if (!offset) {
+          // Include misses at either mip and across bilinear tile seams.
+          // Spectral shadow lanes can share the same originating pixel.
+          if (l == desired && counts->feedback && h.miss)
+            atomic_store_explicit(h.miss, 1u, memory_order_relaxed);
+          available = false;
+          continue;
+        }
         uint i = offset + (a.y % t.width) * stride + a.x % t.width;
         value += float3(pixels[i].xyz) * ((tap & 1 ? w.x : 1 - w.x) * (tap & 2 ? w.y : 1 - w.y));
       }
@@ -185,9 +196,9 @@ R"MSL(
     float lod = min(float(t.height - 1), float(h.counters->mip_bias) +
                     log2(max(1.f, max(length(dx), length(dy)))));
     if (!isfinite(lod)) return 0;
-    float3 a = tiled_level(t, uv, uint(lod), repeat, h.counters, texels);
+    float3 a = tiled_level(t, uv, uint(lod), repeat, h, texels);
     if (fract(lod) == 0) return a;
-    return mix(a, tiled_level(t, uv, uint(lod) + 1, repeat, h.counters, texels), fract(lod));
+    return mix(a, tiled_level(t, uv, uint(lod) + 1, repeat, h, texels), fract(lod));
   }
   float3 graph_value(Texture root, TextureContext h, device const Texture *textures,
                      device const float4 *texels) {

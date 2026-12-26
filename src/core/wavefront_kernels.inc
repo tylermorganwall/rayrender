@@ -574,7 +574,7 @@ R"MSL(
       device Pixel *pixels [[buffer(6)]], device uint *ray_queue [[buffer(7)]],                    \
       device uint *next_queue [[buffer(8)]], device Hit *hit_queue [[buffer(9)]],                  \
       device Shadow *shadow_queue [[buffer(10)]], device Counts &counts [[buffer(11)]],            \
-      constant Params &p [[buffer(12)]], device const uint *active [[buffer(13)]],                 \
+      constant Params &p [[buffer(12)]], device uint *active [[buffer(13)]],                       \
       device const uint *directions [[buffer(14)]], device const uint *blue [[buffer(15)]],        \
       primitive_acceleration_structure triangle_scene [[buffer(16)]],                              \
       device const Boundary *boundaries [[buffer(17)]],                                            \
@@ -595,6 +595,12 @@ R"MSL(
 )MSL"
 #include "wavefront_atmosphere_paths.inc"
 R"MSL(
+  // Only tiled sessions reserve a second half of the active-index buffer.
+  device atomic_uint *texture_miss(device uint *active, constant Params &p, uint pixel) {
+    if (!(texture_features & 8192)) return nullptr;
+    return reinterpret_cast<device atomic_uint *>(active + p.camera.padding[0] + pixel);
+  }
+
   kernel void primary(SCENE_ARGUMENTS) {
     device const uchar *bytes = reinterpret_cast<device const uchar *>(storage);
     device const Quadric *quadrics =
@@ -766,234 +772,247 @@ R"MSL(
     if (guided_flight)
       subsurface_flight_mixture(boundaries[body].color.xyz,diffusion_entries[pixel].normal.xyz,
                                 path.direction.xyz,rates,guided_rates,ordinary_weights,guided_weights);
-    float flight = INFINITY;
-    float majorant = heterogeneous ? max(rates.x, max(rates.y, rates.z)) * medium.hi.w : 0;
-    if (heterogeneous) {
-      flight = medium_flight(medium,path.origin.xyz,path.direction.xyz,max(rates.x,max(rates.y,rates.z)),
-                             sample1(pixel,path.dimension,p,directions,blue),fields,majorant);
-    } else if (scattering) {
-      // A fresh RGB-channel mixture at every segment, with the exact mixture
-      // density below. Zero-rate channels retain their mass at infinity.
-      float selector = sample1(pixel, path.dimension, p, directions, blue);
-      uint channel = min(2u, uint(3 * selector));
-      float rate = rates[channel];
-      if (guided_flight) {
-        float cumulative=0;
-        rate=guided_rates.z;
-        for (uint c=0;c<6;++c) {
-          cumulative += c<3 ? ordinary_weights[c] : guided_weights[c-3];
-          if (selector < cumulative) { rate=c<3 ? rates[c] : guided_rates[c-3]; break; }
+    // A rejected density candidate changes only this path. Continue from
+    // the rounded position with the same sampler dimensions, without a
+    // shade/queue round trip. Yield regularly for cancellation and keep
+    // separate submissions when atmosphere transport needs each segment.
+    for (uint skipped = 0;; ++skipped) {
+      float flight = INFINITY;
+      float majorant = heterogeneous ? max(rates.x, max(rates.y, rates.z)) * medium.hi.w : 0;
+      if (heterogeneous) {
+        flight = medium_flight(medium,path.origin.xyz,path.direction.xyz,max(rates.x,max(rates.y,rates.z)),
+                               sample1(pixel,path.dimension,p,directions,blue),fields,majorant);
+      } else if (scattering) {
+        // A fresh RGB-channel mixture at every segment, with the exact mixture
+        // density below. Zero-rate channels retain their mass at infinity.
+        float selector = sample1(pixel, path.dimension, p, directions, blue);
+        uint channel = min(2u, uint(3 * selector));
+        float rate = rates[channel];
+        if (guided_flight) {
+          float cumulative=0;
+          rate=guided_rates.z;
+          for (uint c=0;c<6;++c) {
+            cumulative += c<3 ? ordinary_weights[c] : guided_weights[c-3];
+            if (selector < cumulative) { rate=c<3 ? rates[c] : guided_rates[c-3]; break; }
+          }
         }
+        float u = sample1(pixel, path.dimension, p, directions, blue);
+        if (rate > 0)
+          flight = -log(1 - u) / rate;
       }
-      float u = sample1(pixel, path.dimension, p, directions, blue);
-      if (rate > 0)
-        flight = -log(1 - u) / rate;
-    }
-    ray r;
-    r.origin = path.origin.xyz;
-    r.direction = path.direction.xyz;
-    r.min_distance = FLT_MIN;
-    float magnitude =
-        max(1.f, max(flight, max(abs(r.origin.x), max(abs(r.origin.y), abs(r.origin.z)))));
-    // Match SubsurfaceFlightLimit: query beyond the sampled endpoint only to
-    // obtain its positional error. This guard never changes the physical flight.
-    r.max_distance = isfinite(flight) ? flight + 32 * FLT_EPSILON * magnitude : INFINITY;
-    auto hit = trace_geometry(r, scene, quadrics);
-    uint departed = as_type<uint>(path.origin.w);
-    while (hit.type != intersection_type::none) {
-      bool skip = departed && !is_quadric(departed - 1) && hit.primitive_id == departed - 1 &&
-                  hit.instance == as_type<uint>(path.previous.w);
-      if (!skip && (texture_features & 64) && !(path.flags & 16)) {
-        auto contact = geometry_surface(hit.primitive_id, hit.coordinates, triangles, quadrics,
-                                        surfaces, hit.instance, scene.instances, r.origin, r.direction, scene.motion);
-        Material emitter = materials[contact.face.material];
-        skip = emitter.emissive == 1 && emitter.extra.w != 0;
-      }
-      if (!skip && (texture_features & 8)) {
-        GeometrySurface contact =
-            geometry_surface(hit.primitive_id, hit.coordinates, triangles, quadrics, surfaces,
-                             hit.instance, scene.instances, r.origin, r.direction, scene.motion);
-        Triangle face = contact.face;
-        uint alpha = surfaces[as_type<uint>(face.uv2.w)].alpha;
-        if (alpha != UINT_MAX) {
-          float2 uv = hit.coordinates.xy;
-          float3 bary = float3(1 - uv.x - uv.y, uv);
-          float3 position = contact.position;
-          float opacity = texture_value(alpha, surface_context(face, bary, position, surfaces, scene.motion, &counts),
-                                        textures, texels)
-                              .x;
-          skip = opacity < sample1(pixel, path.dimension, p, directions, blue);
+      ray r;
+      r.origin = path.origin.xyz;
+      r.direction = path.direction.xyz;
+      r.min_distance = FLT_MIN;
+      float magnitude =
+          max(1.f, max(flight, max(abs(r.origin.x), max(abs(r.origin.y), abs(r.origin.z)))));
+      // Match SubsurfaceFlightLimit: query beyond the sampled endpoint only to
+      // obtain its positional error. This guard never changes the physical flight.
+      r.max_distance = isfinite(flight) ? flight + 32 * FLT_EPSILON * magnitude : INFINITY;
+      auto hit = trace_geometry(r, scene, quadrics);
+      uint departed = as_type<uint>(path.origin.w);
+      while (hit.type != intersection_type::none) {
+        bool skip = departed && !is_quadric(departed - 1) && hit.primitive_id == departed - 1 &&
+                    hit.instance == as_type<uint>(path.previous.w);
+        if (!skip && (texture_features & 64) && !(path.flags & 16)) {
+          auto contact = geometry_surface(hit.primitive_id, hit.coordinates, triangles, quadrics,
+                                          surfaces, hit.instance, scene.instances, r.origin, r.direction, scene.motion);
+          Material emitter = materials[contact.face.material];
+          skip = emitter.emissive == 1 && emitter.extra.w != 0;
         }
-      }
-      if (!skip)
-        break;
-      float next = as_type<float>(as_type<uint>(hit.distance) + 1u);
-      if (!(next > r.min_distance)) {
-        atomic_fetch_add_explicit(&counts.discarded, 1, memory_order_relaxed);
-        return;
-      }
-      r.min_distance = next;
-      hit = trace_geometry(r, scene, quadrics);
-    }
-    float surface = hit.type == intersection_type::none ? INFINITY : hit.distance;
-    // A back face identifies the medium of this entire incident segment, even
-    // without a preceding entry (e.g. an underwater camera). Beer absorption
-    // needs only this segment's distance. Do this before attenuation and retain
-    // the inferred membership if the surface subsequently reflects the ray.
-    // Closed-volume/scattering initialization continues to use containment.
-    if ((texture_features & 2048) && !scattering && hit.type != intersection_type::none) {
-      GeometrySurface contact = geometry_surface(hit.primitive_id, hit.coordinates, triangles,
-          quadrics, surfaces, hit.instance, scene.instances, r.origin, r.direction, scene.motion);
-      uint id = contact.face.boundary;
-      if (id && boundaries[id].lo.w != 0 && dot(r.direction, contact.face.geometric.xyz) > 0) {
-        if (!cross_boundary(state, id, true)) {
+        if (!skip && (texture_features & 8)) {
+          GeometrySurface contact =
+              geometry_surface(hit.primitive_id, hit.coordinates, triangles, quadrics, surfaces,
+                               hit.instance, scene.instances, r.origin, r.direction, scene.motion);
+          Triangle face = contact.face;
+          uint alpha = surfaces[as_type<uint>(face.uv2.w)].alpha;
+          if (alpha != UINT_MAX) {
+            float2 uv = hit.coordinates.xy;
+            float3 bary = float3(1 - uv.x - uv.y, uv);
+            float3 position = contact.position;
+            TextureContext alpha_hit = surface_context(face, bary, position, surfaces, scene.motion,
+                                                       &counts, texture_miss(active, p, pixel));
+            float opacity = texture_value(alpha, alpha_hit, textures, texels).x;
+            skip = opacity < sample1(pixel, path.dimension, p, directions, blue);
+          }
+        }
+        if (!skip)
+          break;
+        float next = as_type<float>(as_type<uint>(hit.distance) + 1u);
+        if (!(next > r.min_distance)) {
           atomic_fetch_add_explicit(&counts.discarded, 1, memory_order_relaxed);
           return;
         }
-        glass = active_boundary(state, boundaries, materials);
-        membership[pixel] = state;
+        r.min_distance = next;
+        hit = trace_geometry(r, scene, quadrics);
       }
-    }
-    bool collision = flight < surface;
-    float distance = collision ? flight : surface;
-    // GPU finite segments need atmosphere transport only when haze is enabled.
-    // Escaping rays still evaluate the sky from the last real lighting vertex.
-    if (scene_has_atmosphere &&
-        (!(p.camera.padding[1] & 2) || (p.camera.padding[1] & 1) || !isfinite(distance))) {
-      air_requests[pixel].origin = path.origin;
-      air_requests[pixel].direction = float4(r.direction, distance);
-      air_requests[pixel].weight = path.beta;
-      air_requests[pixel].weight.w = path.direction.w;
-      air_requests[pixel].radiance = pixels[pixel].radiance;
-      air_requests[pixel].body = body;
-      air_requests[pixel].glass = glass;
-      air_requests[pixel].event = isfinite(distance) ? 1 : 2;
-      air_requests[pixel].padding = path.flags;
-    }
-    bool null_collision = false;
-    if (heterogeneous && collision) {
-      float3 uvw = medium_coordinates(medium, r.origin + flight * r.direction);
-      float density = medium_density(medium, uvw, fields);
-      float3 sigma_a = boundaries[body].sigma_a.xyz * density;
-      float3 sigma_s = boundaries[body].sigma_s.xyz * density;
-      if (path.depth < p.max_depth)
-        pixels[pixel].radiance.xyz += path.beta.xyz * sigma_a * medium_emission(medium, uvw, fields) / majorant;
-      float accept = clamp(max(rates.x, max(rates.y, rates.z)) * density / majorant, 0.f, 1.f);
-      null_collision = sample1(pixel, path.dimension, p, directions, blue) >= accept;
-      path.beta.xyz *= null_collision ? (1 - (sigma_a + sigma_s) / majorant) / (1 - accept)
-                                      : sigma_s / (majorant * accept);
-    } else if (scattering && !heterogeneous) {
-      // Remove a common exponential before normalizing. This is the same ratio
-      // without underflow in an optically thick RGB segment.
-      float low = min(rates.x, min(rates.y, rates.z));
-      if (guided_flight) low=min(low,min(guided_rates.x,min(guided_rates.y,guided_rates.z)));
-      float3 relative = isfinite(distance) ? exp(-(rates - low) * distance)
-                                           : select(float3(0), float3(1), rates == 0);
-      float density = dot(relative * (collision ? rates : float3(1)), float3(1.f / 3));
-      if (guided_flight) {
-        float3 guided_relative = isfinite(distance) ? exp(-(guided_rates-low)*distance)
-            : select(float3(0),float3(1),guided_rates == 0);
-        density = dot(relative*(collision ? rates : float3(1)),ordinary_weights) +
-                  dot(guided_relative*(collision ? guided_rates : float3(1)),guided_weights);
-      }
-      if (!(density > 0))
-        return;
-      if ((texture_features & 16) && collision && boundaries[body].medium && path.depth < p.max_depth)
-        pixels[pixel].radiance.xyz += path.beta.xyz * relative * boundaries[body].sigma_a.xyz *
-                                     medium.emission.xyz / density;
-      path.beta.xyz *= relative * (collision ? boundaries[body].sigma_s.xyz : float3(1)) / density;
-    }
-    if (glass) {
-      float3 absorption = materials[boundaries[glass].material].attenuation.xyz;
-      path.beta.xyz *= isfinite(distance) ? exp(-absorption * distance)
-                                          : select(float3(0), float3(1), absorption == 0);
-    }
-    if (!all(isfinite(path.beta))) {
-      atomic_fetch_add_explicit(&counts.discarded, 1, memory_order_relaxed);
-      return;
-    }
-    if (all(path.beta.xyz == 0))
-      return;
-    if (collision) {
-      float3 position = fma(float3(flight), r.direction, r.origin);
-      if (hit.type != intersection_type::none) {
-        // Match SubsurfaceCollisionPoint: rounding a near-boundary collision
-        // outside its medium corrupts subsequent membership. Keep the sampled
-        // distance/PDF and move only an uncertain position onto the incident side.
-        GeometrySurface contact =
-            geometry_surface(hit.primitive_id, hit.coordinates, triangles, quadrics, surfaces,
-                             hit.instance, scene.instances, r.origin, r.direction, scene.motion);
-        Triangle endpoint = contact.face;
-        float3 surface_position = contact.position, error = contact.error;
-        error += 3 * FLT_EPSILON * (abs(r.origin) + abs(flight * r.direction));
-        float3 g = endpoint.geometric.xyz, delta = position - surface_position;
-        float side = dot(r.direction, g), plane = dot(delta, g);
-        if (dot(delta, delta) <= dot(error, error)) {
-          position = offset_origin(surface_position, error, side > 0 ? -g : g);
-        } else if (side != 0 && plane * side >= 0 && abs(plane) <= dot(error, abs(g))) {
-          position -= plane * g;
-          position = offset_origin(position, error, side > 0 ? -g : g);
+      float surface = hit.type == intersection_type::none ? INFINITY : hit.distance;
+      // A back face identifies the medium of this entire incident segment, even
+      // without a preceding entry (e.g. an underwater camera). Beer absorption
+      // needs only this segment's distance. Do this before attenuation and retain
+      // the inferred membership if the surface subsequently reflects the ray.
+      // Closed-volume/scattering initialization continues to use containment.
+      if ((texture_features & 2048) && !scattering && hit.type != intersection_type::none) {
+        GeometrySurface contact = geometry_surface(hit.primitive_id, hit.coordinates, triangles,
+            quadrics, surfaces, hit.instance, scene.instances, r.origin, r.direction, scene.motion);
+        uint id = contact.face.boundary;
+        if (id && boundaries[id].lo.w != 0 && dot(r.direction, contact.face.geometric.xyz) > 0) {
+          if (!cross_boundary(state, id, true)) {
+            atomic_fetch_add_explicit(&counts.discarded, 1, memory_order_relaxed);
+            return;
+          }
+          glass = active_boundary(state, boundaries, materials);
+          membership[pixel] = state;
         }
       }
-      // A sampled tiny step can round to zero. Reject only when even one mean
-      // free path is unresolvable; repeated zero steps must not hang a preview.
-      float rate = max(rates.x, max(rates.y, rates.z));
-      if (all(position == r.origin) &&
-          all(fma(float3(1 / rate), r.direction, r.origin) == r.origin)) {
+      bool collision = flight < surface;
+      float distance = collision ? flight : surface;
+      // GPU finite segments need atmosphere transport only when haze is enabled.
+      // Escaping rays still evaluate the sky from the last real lighting vertex.
+      if (scene_has_atmosphere &&
+          (!(p.camera.padding[1] & 2) || (p.camera.padding[1] & 1) || !isfinite(distance))) {
+        air_requests[pixel].origin = path.origin;
+        air_requests[pixel].direction = float4(r.direction, distance);
+        air_requests[pixel].weight = path.beta;
+        air_requests[pixel].weight.w = path.direction.w;
+        air_requests[pixel].radiance = pixels[pixel].radiance;
+        air_requests[pixel].body = body;
+        air_requests[pixel].glass = glass;
+        air_requests[pixel].event = isfinite(distance) ? 1 : 2;
+        air_requests[pixel].padding = path.flags;
+      }
+      bool null_collision = false;
+      if (heterogeneous && collision) {
+        float3 uvw = medium_coordinates(medium, r.origin + flight * r.direction);
+        float density = medium_density(medium, uvw, fields);
+        float3 sigma_a = boundaries[body].sigma_a.xyz * density;
+        float3 sigma_s = boundaries[body].sigma_s.xyz * density;
+        if (path.depth < p.max_depth)
+          pixels[pixel].radiance.xyz += path.beta.xyz * sigma_a * medium_emission(medium, uvw, fields) / majorant;
+        float accept = clamp(max(rates.x, max(rates.y, rates.z)) * density / majorant, 0.f, 1.f);
+        null_collision = sample1(pixel, path.dimension, p, directions, blue) >= accept;
+        path.beta.xyz *= null_collision ? (1 - (sigma_a + sigma_s) / majorant) / (1 - accept)
+                                        : sigma_s / (majorant * accept);
+      } else if (scattering && !heterogeneous) {
+        // Remove a common exponential before normalizing. This is the same ratio
+        // without underflow in an optically thick RGB segment.
+        float low = min(rates.x, min(rates.y, rates.z));
+        if (guided_flight) low=min(low,min(guided_rates.x,min(guided_rates.y,guided_rates.z)));
+        float3 relative = isfinite(distance) ? exp(-(rates - low) * distance)
+                                             : select(float3(0), float3(1), rates == 0);
+        float density = dot(relative * (collision ? rates : float3(1)), float3(1.f / 3));
+        if (guided_flight) {
+          float3 guided_relative = isfinite(distance) ? exp(-(guided_rates-low)*distance)
+              : select(float3(0),float3(1),guided_rates == 0);
+          density = dot(relative*(collision ? rates : float3(1)),ordinary_weights) +
+                    dot(guided_relative*(collision ? guided_rates : float3(1)),guided_weights);
+        }
+        if (!(density > 0))
+          return;
+        if ((texture_features & 16) && collision && boundaries[body].medium && path.depth < p.max_depth)
+          pixels[pixel].radiance.xyz += path.beta.xyz * relative * boundaries[body].sigma_a.xyz *
+                                       medium.emission.xyz / density;
+        path.beta.xyz *= relative * (collision ? boundaries[body].sigma_s.xyz : float3(1)) / density;
+      }
+      if (glass) {
+        float3 absorption = materials[boundaries[glass].material].attenuation.xyz;
+        path.beta.xyz *= isfinite(distance) ? exp(-absorption * distance)
+                                            : select(float3(0), float3(1), absorption == 0);
+      }
+      if (!all(isfinite(path.beta))) {
         atomic_fetch_add_explicit(&counts.discarded, 1, memory_order_relaxed);
         return;
       }
-      path.origin.xyz = position;
-      path.origin.w = 0;
-      if (!null_collision) {
-        ++path.internal;
-        atomic_fetch_add_explicit(&counts.scattering, 1, memory_order_relaxed);
-      }
-    } else if (hit.type == intersection_type::none) {
-      if (scene_has_atmosphere) {
-        paths[pixel] = path;
+      if (all(path.beta.xyz == 0))
         return;
-      }
-      if ((p.camera.padding[1] & 4) && path.depth == 0)
-        return;
-      float3 radiance = 0;
-      for (uint j = 0; j < p.environments; ++j) {
-        Light l = lights[j];
-        if (l.type > 1)
+      if (collision) {
+        float3 position = fma(float3(flight), r.direction, r.origin);
+        if (hit.type != intersection_type::none) {
+          // Match SubsurfaceCollisionPoint: rounding a near-boundary collision
+          // outside its medium corrupts subsequent membership. Keep the sampled
+          // distance/PDF and move only an uncertain position onto the incident side.
+          GeometrySurface contact =
+              geometry_surface(hit.primitive_id, hit.coordinates, triangles, quadrics, surfaces,
+                               hit.instance, scene.instances, r.origin, r.direction, scene.motion);
+          Triangle endpoint = contact.face;
+          float3 surface_position = contact.position, error = contact.error;
+          error += 3 * FLT_EPSILON * (abs(r.origin) + abs(flight * r.direction));
+          float3 g = endpoint.geometric.xyz, delta = position - surface_position;
+          float side = dot(r.direction, g), plane = dot(delta, g);
+          if (dot(delta, delta) <= dot(error, error)) {
+            position = offset_origin(surface_position, error, side > 0 ? -g : g);
+          } else if (side != 0 && plane * side >= 0 && abs(plane) <= dot(error, abs(g))) {
+            position -= plane * g;
+            position = offset_origin(position, error, side > 0 ? -g : g);
+          }
+        }
+        // A sampled tiny step can round to zero. Reject only when even one mean
+        // free path is unresolvable; repeated zero steps must not hang a preview.
+        float rate = max(rates.x, max(rates.y, rates.z));
+        if (all(position == r.origin) &&
+            all(fma(float3(1 / rate), r.direction, r.origin) == r.origin)) {
+          atomic_fetch_add_explicit(&counts.discarded, 1, memory_order_relaxed);
+          return;
+        }
+        path.origin.xyz = position;
+        path.origin.w = 0;
+        if (null_collision && !scene_has_atmosphere && skipped < 7) {
+          // Keep the logical event index for the shadow sampler. Low bits are
+          // path flags, upper bits count transitions taken without a dispatch.
+          path.flags += 1u << 8;
           continue;
-        float weight = (path.flags & 1)
-                           ? 1
-                           : mis(path.direction.w, light_pdf(l, r.direction, texels) / p.lights);
-        radiance += weight * environment(l, r.direction, path.previous.xyz, textures, texels);
+        }
+        if (!null_collision) {
+          ++path.internal;
+          atomic_fetch_add_explicit(&counts.scattering, 1, memory_order_relaxed);
+        }
+      } else if (hit.type == intersection_type::none) {
+        if (scene_has_atmosphere) {
+          paths[pixel] = path;
+          return;
+        }
+        if ((p.camera.padding[1] & 4) && path.depth == 0)
+          return;
+        float3 radiance = 0;
+        for (uint j = 0; j < p.environments; ++j) {
+          Light l = lights[j];
+          if (l.type > 1)
+            continue;
+          float weight = (path.flags & 1)
+                             ? 1
+                             : mis(path.direction.w, light_pdf(l, r.direction, texels) / p.lights);
+          radiance += weight * environment(l, r.direction, path.previous.xyz, textures, texels);
+        }
+        pixels[pixel].radiance.xyz += path.beta.xyz * radiance;
+        return;
       }
-      pixels[pixel].radiance.xyz += path.beta.xyz * radiance;
+      // Commit one material choice per hit before dispatching the specialized
+      // BSDF queues. NEE, scattering, emission, and MIS all use this same choice.
+      uint surface_material = 0;
+      if (!collision && is_quadric(hit.primitive_id)) {
+        Quadric q = quadrics[hit.primitive_id & ~quadric_bit];
+        if (q.reserved) {
+          uint seed = uint(sample1(pixel, path.dimension, p, directions, blue) * 16777216.f);
+          surface_material = 1 + csg_material(csg_program(quadrics, q), q.csg_count,
+                                              hit.coordinates, q.material, seed);
+        }
+      }
+      paths[pixel] = path;
+      uint slot = atomic_fetch_add_explicit(&counts.hits, 1, memory_order_relaxed);
+      if (slot >= p.active) {
+        atomic_store_explicit(&counts.error, 1, memory_order_relaxed);
+        return;
+      }
+      hit_queue[slot] = {pixel,
+                         collision ? (null_collision ? UINT_MAX - 2 : UINT_MAX) : hit.primitive_id,
+                         collision ? 0 : hit.coordinates.x,
+                         collision ? 0 : hit.coordinates.y,
+                         distance,
+                         collision ? 0 : hit.coordinates.z,
+                         {collision ? 0 : hit.instance, surface_material}};
+      atomic_fetch_max_explicit(&indirect[3], (slot + 64) / 64, memory_order_relaxed);
       return;
     }
-    // Commit one material choice per hit before dispatching the specialized
-    // BSDF queues. NEE, scattering, emission, and MIS all use this same choice.
-    uint surface_material = 0;
-    if (!collision && is_quadric(hit.primitive_id)) {
-      Quadric q = quadrics[hit.primitive_id & ~quadric_bit];
-      if (q.reserved) {
-        uint seed = uint(sample1(pixel, path.dimension, p, directions, blue) * 16777216.f);
-        surface_material = 1 + csg_material(csg_program(quadrics, q), q.csg_count,
-                                            hit.coordinates, q.material, seed);
-      }
-    }
-    paths[pixel] = path;
-    uint slot = atomic_fetch_add_explicit(&counts.hits, 1, memory_order_relaxed);
-    if (slot >= p.active) {
-      atomic_store_explicit(&counts.error, 1, memory_order_relaxed);
-      return;
-    }
-    hit_queue[slot] = {pixel,
-                       collision ? (null_collision ? UINT_MAX - 2 : UINT_MAX) : hit.primitive_id,
-                       collision ? 0 : hit.coordinates.x,
-                       collision ? 0 : hit.coordinates.y,
-                       distance,
-                       collision ? 0 : hit.coordinates.z,
-                       {collision ? 0 : hit.instance, surface_material}};
-    atomic_fetch_max_explicit(&indirect[3], (slot + 64) / 64, memory_order_relaxed);
   }
 
   template <ushort features> kernel void shade(SCENE_ARGUMENTS) {
@@ -1148,7 +1167,8 @@ R"MSL(
         enqueue(pixel, path, adjacent, p, paths, membership, next_queue, counts);
         return;
       }
-      TextureContext texture_hit = surface_context(t, bary, position, surfaces, scene.motion, &counts);
+      TextureContext texture_hit = surface_context(t, bary, position, surfaces, scene.motion,
+                                                   &counts, texture_miss(active, p, pixel));
       base_normal = n;
       if (texture_features & 4) {
         Surface mapping = motion_surface(surfaces[as_type<uint>(t.uv2.w)],scene.motion,as_type<uint>(t.uv2.w));
@@ -1438,32 +1458,26 @@ R"MSL(
         float3 en = source.normal;
         float cosine = dot(emitter.geometric.xyz, -wi);
         if (dot(en, -wi) > 0 && abs(cosine) > 0) {
+          TextureContext light_hit = surface_context(emitter, b, target, surfaces, scene.motion,
+                                                     &counts, texture_miss(active, p, pixel));
           if (features >= 2 && lm.type == bsdf_openpbr) {
             // Emission is view dependent under OpenPBR's coating layers.
             auto emitter_pbr = prepare_pbr(
                 lm,
-                texture_value(lm.texture, surface_context(emitter, b, target, surfaces, scene.motion, &counts), textures,
-                              texels),
+                texture_value(lm.texture, light_hit, textures, texels),
                 -wi, en, emitter.geometric.xyz, source.tangent,
                 boundary_ior(body, boundaries, materials),
                 lm.second_texture == UINT_MAX
                     ? -1.f
-                    : texture_value(lm.second_texture,
-                                    surface_context(emitter, b, target, surfaces, scene.motion, &counts), textures, texels)
-                          .x,
+                    : texture_value(lm.second_texture, light_hit, textures, texels).x,
                 material_data);
             emitted = emitter_pbr.prepared.emission;
           } else
-            emitted = texture_value(lm.texture, surface_context(emitter, b, target, surfaces, scene.motion, &counts),
-                                    textures, texels) *
-                      lm.diffuse.w;
+            emitted = texture_value(lm.texture, light_hit, textures, texels) * lm.diffuse.w;
           if (texture_features & 8) {
             uint alpha = surfaces[as_type<uint>(emitter.uv2.w)].alpha;
             if (alpha != UINT_MAX)
-              emitted *= clamp(texture_value(alpha, surface_context(emitter, b, target, surfaces, scene.motion, &counts),
-                                             textures, texels)
-                                   .x,
-                               0.f, 1.f);
+              emitted *= clamp(texture_value(alpha, light_hit, textures, texels).x, 0.f, 1.f);
           }
           pdf = geometry_light_pdf(l.primitive, source, position, quadrics, scene.motion) * selection_pdf;
         }
@@ -1532,7 +1546,7 @@ R"MSL(
                                 float4(shadow_direction, max_t),
                                 float4(contribution, 0),
                                 pixel,
-                                {volume ? 0 : h.padding[0], choice, 0},
+                                {volume ? 0 : h.padding[0], choice, path.flags >> 8},
                                 direct_state};
           atomic_fetch_max_explicit(&indirect[6], (slot + 64) / 64, memory_order_relaxed);
         }
@@ -1743,6 +1757,8 @@ R"MSL(
     VolumeState state = s.state;
     device const Medium *media = reinterpret_cast<device const Medium *>(bytes + storage->medium_offset);
     device const float *fields = reinterpret_cast<device const float *>(bytes + storage->field_offset);
+    // The atmosphere service owns padding[2] in its unbatched path.
+    uint event_index = p.depth + (scene_has_atmosphere ? 0u : s.padding[2]);
     uint shadow_dimension = primary_coverage ? 0x713ad591u : 0;
     while (true) {
       auto hit = trace_spectral_shadow(r, scene, quadrics, gpu_air, lane);
@@ -1782,7 +1798,7 @@ R"MSL(
                                      max(sigma.x, max(sigma.y, sigma.z)));
         while (majorant > 0) {
           uint bits = hash_seed(hash_seed(s.pixel, p.sample ^ p.seed),
-                                shadow_dimension++ ^ (p.depth * 0x9e3779b9u));
+                                shadow_dimension++ ^ (event_index * 0x9e3779b9u));
           float u = (float(bits >> 8) + .5f) * 0x1p-24f;
           float next = medium.controls.w != 0
               ? previous + medium_next(iterator, min(u, 0x1.fffffep-1f), fields, majorant)
@@ -1859,7 +1875,8 @@ R"MSL(
           float opacity =
               clamp(texture_value(alpha,
                                   surface_context(t, float3(1 - uv.x - uv.y, uv),
-                                                  r.origin + endpoint * r.direction, surfaces, scene.motion, &counts),
+                                                  r.origin + endpoint * r.direction, surfaces, scene.motion,
+                                                  &counts, texture_miss(active, p, s.pixel)),
                                   textures, texels)
                         .x,
                     0.f, 1.f);
@@ -1870,7 +1887,7 @@ R"MSL(
           if (t.boundary) {
             uint bits = hash_seed(hash_seed(s.pixel, p.sample),
                                   hit.primitive_id ^ (hit.instance * 0x85ebca6bu) ^ p.seed ^
-                                      (p.depth * 0x9e3779b9u));
+                                      (event_index * 0x9e3779b9u));
             hole = float(bits) * 0x1p-32f >= opacity;
           } else
             transmittance *= 1 - opacity;

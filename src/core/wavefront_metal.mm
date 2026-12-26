@@ -407,7 +407,9 @@ public:
     } else {
       buffers[11] = Buffer(12 * sizeof(uint32_t));
     }
-    buffers[13] = Buffer(capacity * 4);
+    // The second half holds one miss flag per original pixel, including
+    // indirect, alpha, emissive, and shadow texture lookups.
+    buffers[13] = Buffer(capacity * sizeof(uint32_t) * (scene.tiled ? 2 : 1));
     buffers[14] = kernels.directions;
     buffers[15] = kernels.blue;
     buffers[17] = Upload(scene.boundaries);
@@ -738,6 +740,38 @@ public:
   bool Render(const WFParameters &input, const std::vector<uint32_t> &active,
               const std::vector<WFLight> &lights, const std::function<bool()> &cancelled,
               const WFPixel *&pixels, WavefrontReport &report) override {
+    if (!RenderPass(input, active, lights, cancelled, pixels, report)) return false;
+    auto *cache = scene_data.tiled.get();
+    if (!cache || !cache->ResolveBeforeCommit()) return true;
+
+    // Resolve the same first-pass working set before exposing any pixel
+    // to the film. The session retains all outputs by original pixel ID.
+    // A global mip change invalidates every ray, even a previous cache hit.
+    while (cache->Refine(false)) {
+      if (cache->Pending()) {
+        cache->stats.retraced_pixels += active.size();
+        if (!RenderPass(input, active, lights, cancelled, pixels, report)) return false;
+        continue;
+      }
+      // Refine only evicts pages outside the current request set, so pixels
+      // with no misses are final. Retry with identical seeds and pixel IDs.
+      auto *miss = static_cast<const uint32_t *>(buffers[13].contents) + capacity;
+      std::vector<uint32_t> retry;
+      for (uint32_t pixel : active)
+        if (miss[pixel]) retry.push_back(pixel);
+      if (retry.empty()) break;
+      cache->stats.retraced_pixels += retry.size();
+      WFParameters subset = input;
+      subset.active = static_cast<uint32_t>(retry.size());
+      return RenderPass(subset, retry, lights, cancelled, pixels, report);
+    }
+    return true;
+  }
+
+private:
+  bool RenderPass(const WFParameters &input, const std::vector<uint32_t> &active,
+                  const std::vector<WFLight> &lights, const std::function<bool()> &cancelled,
+                  const WFPixel *&pixels, WavefrontReport &report) {
     @autoreleasepool {
       if (active.size() > capacity || input.width * size_t(input.height) > capacity)
         throw std::runtime_error("wavefront image exceeds queue capacity");
@@ -753,6 +787,9 @@ public:
       // before dispatch, rather than racing the first lane against those queries.
       static_cast<uint32_t *>(buffers[11].contents)[7]=0;
       static_cast<uint32_t *>(buffers[11].contents)[8]=0;
+      if (scene_data.tiled && scene_data.tiled->ResolveBeforeCommit())
+        std::memset(static_cast<uint32_t *>(buffers[13].contents) + capacity, 0,
+                    input.width * size_t(input.height) * sizeof(uint32_t));
       if (!active.empty())
         std::memcpy(buffers[13].contents, active.data(), active.size() * sizeof(uint32_t));
       if (!lights.empty())
