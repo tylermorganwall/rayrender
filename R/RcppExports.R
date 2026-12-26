@@ -101,6 +101,10 @@ write_texture_pyramid <- function(path, width, height, side, window, srgb) {
     invisible(.Call(`_rayrender_write_texture_pyramid`, path, width, height, side, window, srgb))
 }
 
+is_texture_pyramid <- function(path) {
+    .Call(`_rayrender_is_texture_pyramid`, path)
+}
+
 usd_inspect_native <- function(filename, selectors, properties) {
     .Call(`_rayrender_usd_inspect_native`, filename, selectors, properties)
 }

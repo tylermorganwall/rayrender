@@ -323,6 +323,16 @@ BEGIN_RCPP
     return R_NilValue;
 END_RCPP
 }
+// is_texture_pyramid
+bool is_texture_pyramid(std::string path);
+RcppExport SEXP _rayrender_is_texture_pyramid(SEXP pathSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< std::string >::type path(pathSEXP);
+    rcpp_result_gen = Rcpp::wrap(is_texture_pyramid(path));
+    return rcpp_result_gen;
+END_RCPP
+}
 // usd_inspect_native
 SEXP usd_inspect_native(SEXP filename, SEXP selectors, SEXP properties);
 RcppExport SEXP _rayrender_usd_inspect_native(SEXP filenameSEXP, SEXP selectorsSEXP, SEXP propertiesSEXP) {
@@ -385,6 +395,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_rayrender_render_animation_rcpp", (DL_FUNC) &_rayrender_render_animation_rcpp, 13},
     {"_rayrender_render_scene_rcpp", (DL_FUNC) &_rayrender_render_scene_rcpp, 4},
     {"_rayrender_write_texture_pyramid", (DL_FUNC) &_rayrender_write_texture_pyramid, 6},
+    {"_rayrender_is_texture_pyramid", (DL_FUNC) &_rayrender_is_texture_pyramid, 1},
     {"_rayrender_usd_inspect_native", (DL_FUNC) &_rayrender_usd_inspect_native, 3},
     {"_rayrender_usd_author_native", (DL_FUNC) &_rayrender_usd_author_native, 2},
     {"_rayrender_usd_instance_quaternions_native", (DL_FUNC) &_rayrender_usd_instance_quaternions_native, 2},

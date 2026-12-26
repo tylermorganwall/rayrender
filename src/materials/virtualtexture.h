@@ -7,6 +7,9 @@
 #include <string>
 #include <vector>
 
+// Each mip stores its dimensions in texels and its location in the shared
+// page table. Tile (x, y) has page ID first + y * columns + x. Metal reads
+// these four fields in the same order as a uint4 in wavefront_textures.inc.
 struct TiledLevel {
   uint32_t width, height, first, columns;
 };
@@ -20,8 +23,12 @@ struct TiledImage {
 // Only the render thread changes mappings, between completed CPU/Metal passes.
 class VirtualTextureCache {
 public:
+  // Probe the file without registering it or reserving space in a render.
+  static bool CanOpen(const std::string &path);
   explicit VirtualTextureCache(double memory_mb);
   ~VirtualTextureCache();
+  // Open registers a file once per scene. Prepare fixes the table layout
+  // after all materials have registered their images, before tracing starts.
   const TiledImage &Open(const std::string &path);
   void Prepare();
   std::array<float, 3> Sample(const TiledImage &image, float u, float v, float lod, bool repeat) const;
@@ -30,6 +37,9 @@ public:
   // old requests lose priority but the tiles themselves stay reusable.
   void BeginView(bool navigating = false);
   bool ResolveBeforeCommit() const;
+  // True means the current sample needs another pass. During navigation,
+  // false can also mean the read is still in flight. Check Pending() before
+  // accumulating more samples for a stationary camera.
   bool Refine(bool interactive);
   bool Pending() const;
   struct Report {

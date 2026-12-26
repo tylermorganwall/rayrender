@@ -2,17 +2,25 @@
 % Please edit documentation in R/texture_tiled.R
 \name{texture_tiled}
 \alias{texture_tiled}
-\title{Stream a tiled texture from disk}
+\title{Stream a large surface texture from disk}
 \usage{
 texture_tiled(
-  filename,
+  input,
   type = "color",
   coordinates = texture_coordinates("uv"),
-  wrap = "clamp"
+  wrap = "clamp",
+  tile_size = 256L,
+  encoding = "auto",
+  cache_dir = NULL,
+  dimensions = NULL,
+  cache_key = NULL,
+  filename = NULL
 )
 }
 \arguments{
-\item{filename}{Mipmapped RGB OpenEXR made by \code{\link[=build_texture_pyramid]{build_texture_pyramid()}}.}
+\item{input}{Image filename, numeric matrix, row by column by channel array,
+or a function of \verb{row, col, nrows, ncols} returning an RGB array for
+that window. Indices start at one in the upper left.}
 
 \item{type}{Default \code{"color"}. Choose \code{"scalar"} for the mean of linear RGB.}
 
@@ -20,17 +28,49 @@ texture_tiled(
 and translation. Scale and rotation also transform the ray footprint.}
 
 \item{wrap}{Default \code{"clamp"}. Extend the image boundary or use \code{"repeat"}
-to tile the image across UV space.}
+to repeat the image across UV space.}
+
+\item{tile_size}{Default \code{256L}. Edge length in pixels for newly built tiles.
+Use a power of two from 8 to 1024.}
+
+\item{encoding}{Default \code{"auto"}. Use \code{"srgb"} for encoded colors or
+\code{"linear"} for scene-linear values. Auto treats scalar data, EXR and HDR
+files, numeric inputs and functions as linear and other color files as sRGB.}
+
+\item{cache_dir}{Default \code{NULL}. Directory for prepared textures. Files and
+keyed functions use the rayrender user cache by default. Numeric images
+use temporary files unless you supply a directory for reuse by content.}
+
+\item{dimensions}{Default \code{NULL}. For a window function supply
+\code{c(height, width)} in pixels.}
+
+\item{cache_key}{Default \code{NULL}. Optional string identifying a window
+function's data and processing. Change it when either changes. Without
+a key the function runs for every new texture and uses a temporary file.}
+
+\item{filename}{Default \code{NULL}. Previous name for \code{input}. Supply only one.}
 }
 \value{
-A \code{ray_texture} descriptor holding the path and UV mapping.
+A \code{ray_texture} descriptor holding the prepared file path and UV mapping.
 }
 \description{
-Use a large image in a material while keeping only the visible detail
-and a coarse overview in memory. Supply the result wherever a composable
-texture is accepted, for example as the color in \code{\link[=diffuse]{diffuse()}}.
+Use a large image in the same materials and texture graphs as \code{\link[=texture_image]{texture_image()}}.
+The renderer loads detail as the camera moves. Ordinary images are prepared
+automatically and compatible tiled OpenEXR files are used directly.
 }
 \details{
+Keep the file referenced by the texture until rendering ends. Temporary
+files last for the R session. File cache entries depend on the normalized
+source path, file size, modification time, tile size and resolved encoding.
+Old entries remain usable by existing scenes. Mapping and wrapping can
+change without rebuilding. The disk cache is separate from render memory.
+
+Pyramids contain linear half-precision RGB. Grayscale is replicated across
+channels and alpha is ignored. Existing compatible pyramids already have
+their own tile size and linear encoding. With \code{terra} installed, TIFFs are
+read in windows and unsigned 8- and 16-bit samples are scaled to zero to one.
+Other image formats are decoded in memory once during preparation.
+
 \code{\link[=render_scene]{render_scene()}} and \code{\link[=render_animation]{render_animation()}} share one \code{texture_cache_mb}
 budget across tiled images in a scene. Rays request tiles at two adjacent
 resolutions using the UV ray differentials. A missing footprint requests
@@ -51,15 +91,24 @@ levels (\code{mip_bias}). \code{retraced_pixels} counts cumulative pixel retries
 before Metal commits samples, including whole passes on bias changes.
 It is zero on the CPU. The cache budget covers the table and resident
 texels. File metadata, decoder workspace, temporary transfer batches and
-Metal's miss flags (four bytes per pixel) and retry list are additional.
+Metal pixel retry buffers are additional.
 }
 \examples{
-# The descriptor retains a file reference, so keep it until rendering ends.
-file = tempfile(fileext = ".exr")
-build_texture_pyramid(matrix(seq(0, 1, length.out = 256^2), 256), file)
-scene = sphere(material = diffuse(texture_tiled(file)))
+# Reuse a prepared surface image across materials and camera positions.
+photo = tempfile(fileext = ".png")
+png::writePNG(matrix(seq(0, 1, length.out = 256^2), 256), photo)
+paint = texture_tiled(photo, cache_dir = tempdir())
+scene = sphere(material = diffuse(paint))
 if (interactive()) {
   render_scene(scene, texture_cache_mb = 32, interactive = TRUE)
 }
-unlink(file)
+unlink(photo)
+
+# Generate only the requested window of a procedural image at a time.
+ramp = function(row, col, nrows, ncols) {
+  values = (col + seq_len(ncols) - 2) / 511
+  array(rep(values, each = nrows), c(nrows, ncols, 3))
+}
+mask = texture_tiled(ramp, type = "scalar", dimensions = c(256, 512))
+paint = diffuse(texture_mix("navy", "white", mask))
 }

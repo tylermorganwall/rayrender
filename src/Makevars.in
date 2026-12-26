@@ -68,7 +68,7 @@ $(CPP_OBJECTS): hitables/csg.h
 
 # Texture descriptors cross exporter/material translation units.
 $(CPP_OBJECTS): materials/texturegraph.h materials/ptextexture.h materials/texturecache.h
-core/integrator.o core/wavefront.o materials/virtualtexture.o materials/texturegraph.o render_scene_rcpp.o render_animation_rcpp.o utils/debug.o: materials/virtualtexture.h
+texture_pyramid.o core/integrator.o core/wavefront.o materials/virtualtexture.o materials/texturegraph.o render_scene_rcpp.o render_animation_rcpp.o utils/debug.o: materials/virtualtexture.h
 render_scene_rcpp.o render_animation_rcpp.o utils/debug.o: utils/debug.h
 core/wavefront_metal.o: materials/virtualtexture.h
 

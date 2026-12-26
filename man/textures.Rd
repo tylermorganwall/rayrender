@@ -206,6 +206,8 @@ Use sRGB decoding for ordinary color artwork, and \code{encoding = "linear"} for
 masks or other numeric data. \code{type = "scalar"} averages the decoded RGB
 channels; to extract one channel from a packed image, load it as color and
 use \code{texture_channel()}.
+For images too large to keep in memory, \code{\link[=texture_tiled]{texture_tiled()}} streams detail
+from disk using the same UV mapping. It clamps edges by default.
 }
 
 \subsection{texture_channel(): extract a mask or scalar control}{

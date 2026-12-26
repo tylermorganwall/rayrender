@@ -53,44 +53,141 @@ render_tiled_panel = function(
   )
 }
 
-test_that("windows build odd-sized pyramids and invalid inputs leave no partial file", {
-  path = withr::local_tempfile(fileext = ".exr")
+test_that("ordinary images stream through the same texture graph as texture_image", {
+  expect_false("build_texture_pyramid" %in% getNamespaceExports("rayrender"))
+  cache = withr::local_tempdir()
+  photo = withr::local_tempfile(fileext = ".png")
+  png::writePNG(array(.5, c(53, 71, 3)), photo)
+  coords = texture_coordinates("uv", scale = 2, offset = c(.1, .4))
+  for (type in c("color", "scalar")) {
+    image = texture_image(photo, type, coordinates = coords, wrap = "repeat")
+    tiled = texture_tiled(photo, type, coords, "repeat", cache_dir = cache)
+    expect_s3_class(tiled, "ray_texture")
+    expect_identical(tiled$coordinates, image$coordinates)
+    expect_identical(tiled$wrap, image$wrap)
+    expect_identical(tiled$type, image$type)
+    if (type == "scalar") {
+      tiled = texture_mix("black", "white", tiled)
+      image = texture_mix("black", "white", image)
+    }
+    a = render_tiled_panel(tiled, debug = "color")
+    b = render_tiled_panel(image, debug = "color")
+    expect_equal(as.numeric(a), as.numeric(b), tolerance = .001)
+  }
+  expect_length(list.files(cache), 2L)
+  expect_error(texture_tiled(photo, filename = photo), "only one")
+  expect_error(texture_tiled(photo, coordinates = texture_coordinates()), "UV")
+  expect_error(texture_tiled("absent.exr"), "existing")
+  expect_error(texture_tiled(photo, cache_dir = ""), "cache directory")
+  expect_error(texture_tiled(photo, cache_key = "bad"), "window function")
+})
+
+test_that("disk entries are reused, validated and invalidated without changing existing scenes", {
+  cache = file.path(withr::local_tempdir(), "subdir")
+  photo = withr::local_tempfile(fileext = ".png")
+  png::writePNG(matrix(.25, 57, 64), photo)
+  a = texture_tiled(photo, cache_dir = cache)
+  expect_identical(dirname(a$filename), normalizePath(cache))
+  Sys.setFileTime(a$filename, Sys.time() - 60)
+  original = file.mtime(a$filename)
+  b = texture_tiled(
+    filename = photo,
+    cache_dir = cache,
+    wrap = "repeat",
+    encoding = "srgb"
+  )
+  expect_identical(a$filename, b$filename)
+  expect_identical(file.mtime(b$filename), original)
+  expect_identical(texture_tiled(a$filename)$filename, a$filename)
+  expect_false(identical(
+    texture_tiled(photo, tile_size = 64, cache_dir = cache)$filename,
+    a$filename
+  ))
+  expect_false(identical(
+    texture_tiled(photo, encoding = "linear", cache_dir = cache)$filename,
+    a$filename
+  ))
+  writeLines("truncated", a$filename)
+  expect_identical(texture_tiled(photo, cache_dir = cache), a)
+  expect_true(is_texture_pyramid(a$filename))
+  png::writePNG(matrix(.75, 57, 64), photo)
+  Sys.setFileTime(photo, Sys.time() + 60)
+  changed = texture_tiled(photo, cache_dir = cache)
+  expect_false(identical(changed$filename, a$filename))
+  expect_true(file.exists(a$filename))
+  expect_gt(
+    mean(render_tiled_panel(changed, debug = "color")),
+    mean(render_tiled_panel(a, debug = "color"))
+  )
+})
+
+test_that("numeric and window inputs can use temporary or reusable pyramids", {
+  cache = withr::local_tempdir()
   calls = 0L
   window = function(row, col, nrows, ncols) {
     calls <<- calls + 1L
     array(.5, c(nrows, ncols, 3L))
   }
-  expect_error(build_texture_pyramid(window, path), "dimensions")
-  expect_error(
-    build_texture_pyramid(matrix(1), path, tile_size = 17),
-    "power of two"
-  )
-  expect_error(build_texture_pyramid(matrix(NA_real_), path), "finite")
-  expect_false(file.exists(path))
-  expect_identical(
-    build_texture_pyramid(window, path, 16, "srgb", c(63, 131)),
-    normalizePath(path)
+  expect_error(texture_tiled(window), "dimensions")
+  expect_error(texture_tiled(window, dimensions = c(1.5, 1)), "dimensions")
+  expect_error(texture_tiled(matrix(1), tile_size = 17), "power of two")
+  expect_error(texture_tiled(matrix(NA_real_), cache_dir = cache), "finite")
+  expect_length(list.files(cache, all.files = TRUE, no.. = TRUE), 0L)
+  tex = texture_tiled(
+    window,
+    type = "scalar",
+    tile_size = 16,
+    encoding = "srgb",
+    dimensions = c(63, 131),
+    cache_dir = cache,
+    cache_key = "v1"
   )
   expect_identical(calls, 36L)
-  expect_error(build_texture_pyramid(matrix(1), path), "new")
-  expect_error(texture_tiled(path, coordinates = texture_coordinates()), "UV")
-  expect_error(texture_tiled("absent.exr"), "existing")
-  expect_error(
-    render_tiled_panel(texture_tiled(path), budget = Inf),
-    "texture_cache_mb"
+  same = texture_tiled(
+    window,
+    tile_size = 16L,
+    encoding = "srgb",
+    dimensions = c(63L, 131L),
+    cache_dir = cache,
+    cache_key = "v1"
   )
-  tex = texture_tiled(path, type = "scalar")
+  expect_identical(tex$filename, same$filename)
+  expect_identical(calls, 36L)
+  other = texture_tiled(
+    window,
+    tile_size = 16,
+    encoding = "srgb",
+    dimensions = c(63, 131),
+    cache_dir = cache,
+    cache_key = "v2"
+  )
+  expect_identical(calls, 72L)
+  expect_false(identical(other$filename, tex$filename))
+  temp = texture_tiled(window, dimensions = c(2, 3))
+  expect_identical(dirname(temp$filename), normalizePath(tempdir()))
+  expect_false(identical(
+    temp$filename,
+    texture_tiled(window, dimensions = c(2, 3))$filename
+  ))
+  x = matrix(0.4, 3, 5)
+  expect_identical(dirname(texture_tiled(x)$filename), normalizePath(tempdir()))
+  persistent = texture_tiled(x, cache_dir = cache)
+  expect_identical(persistent, texture_tiled(x, cache_dir = cache))
+  expect_false(identical(persistent, texture_tiled(x + 1, cache_dir = cache)))
+  expect_error(render_tiled_panel(tex, budget = Inf), "texture_cache_mb")
   img = render_tiled_panel(texture_mix("black", "white", tex), debug = "color")
   expect_equal(mean(img[,, 1]), .21404, tolerance = .001)
   expect_identical(attr(img, "texture_cache")$files, 1)
 })
 
 test_that("nearby bilinear taps, transformed UVs and wrap match a full EXR", {
-  path = withr::local_tempfile(fileext = ".exr")
   full = withr::local_tempfile(fileext = ".exr")
   x = outer(1:129, 1:255, function(i, j) ((i * 3 + j) %% 17) / 16)
   libopenexr::write_exr(full, x, 1 - x, x)
-  build_texture_pyramid(array(c(x, 1 - x, x), c(dim(x), 3)), path, 32)
+  cache = withr::local_tempdir()
+  path = texture_tiled(full, tile_size = 32, cache_dir = cache)$filename
+  expect_false(identical(path, normalizePath(full)))
+  expect_identical(texture_tiled(filename = path)$filename, path)
   coords = texture_coordinates("uv", offset = c(.5, .5), rotation = 0)
   for (wrap in c("repeat", "clamp")) {
     tiled = texture_tiled(path, coordinates = coords, wrap = wrap)
@@ -109,9 +206,8 @@ test_that("nearby bilinear taps, transformed UVs and wrap match a full EXR", {
 })
 
 test_that("a wider UV footprint filters high frequencies before shading", {
-  path = withr::local_tempfile(fileext = ".exr")
   x = outer(1:512, 1:512, "+") %% 2
-  build_texture_pyramid(x, path, 64)
+  path = texture_tiled(x, tile_size = 64)$filename
   detail = render_tiled_panel(texture_tiled(path), .1)
   far = render_tiled_panel(texture_tiled(path), 1.8)
   mapping = texture_coordinates("uv", scale = 16, rotation = 37)
@@ -134,9 +230,10 @@ test_that("a wider UV footprint filters high frequencies before shading", {
 
 test_that("animation reuses tiles and evicts prior views within one shared budget", {
   withr::local_options(list(cores = 2L))
-  file = withr::local_tempfile(fileext = ".exr")
-  build_texture_pyramid(matrix(seq(0, 1, length.out = 1024^2), 1024), file, 128)
-  tex = texture_tiled(file)
+  tex = texture_tiled(
+    matrix(seq(0, 1, length.out = 1024^2), 1024),
+    tile_size = 128
+  )
   scene = xy_rect(
     xwidth = 2,
     ywidth = 2,
@@ -176,12 +273,10 @@ test_that("animation reuses tiles and evicts prior views within one shared budge
 })
 
 test_that("Metal retries only pixels missing tiled data unless the mip bias changes", {
-  file = withr::local_tempfile(fileext = ".exr")
   full = withr::local_tempfile(fileext = ".exr")
   x = outer(1:256, 1:256, "+") %% 2
-  build_texture_pyramid(x, file, 32)
+  t = texture_tiled(x, tile_size = 32)
   libopenexr::write_exr(full, x, x, x)
-  t = texture_tiled(file)
   near = suppressWarnings(render_tiled_panel(t, backend = "metal", samples = 4))
   report = attr(near, "wavefront")
   if (!isTRUE(report$used)) {
@@ -211,10 +306,9 @@ test_that("Metal retries only pixels missing tiled data unless the mip bias chan
   far = render_tiled_panel(t, span = 1.9, backend = "metal")
   expect_lt(sd(far[,, 1]), .02)
 
-  large = withr::local_tempfile(fileext = ".exr")
-  build_texture_pyramid(outer(1:512, 1:512, "+") %% 2, large, 64)
+  large = texture_tiled(outer(1:512, 1:512, "+") %% 2, tile_size = 64)
   limited = render_tiled_panel(
-    texture_tiled(large),
+    large,
     span = 1.9,
     samples = 64,
     backend = "metal"
@@ -229,18 +323,21 @@ test_that("Metal retries only pixels missing tiled data unless the mip bias chan
 test_that("GeoTIFF windows preserve RGB orientation and normalize byte samples", {
   skip_if_not_installed("terra")
   tif = withr::local_tempfile(fileext = ".tif")
-  exr = withr::local_tempfile(fileext = ".exr")
   image = array(0, c(99, 153, 3))
   image[,, 1] = col(image[,, 1])
   image[,, 2] = row(image[,, 1])
   image[,, 3] = 200
   raster = terra::rast(image)
   terra::writeRaster(raster, tif, datatype = "INT1U")
-  build_texture_pyramid(tif, exr, tile_size = 32, encoding = "linear")
-  reference = withr::local_tempfile(fileext = ".exr")
-  build_texture_pyramid(image / 255, reference, tile_size = 32)
-  a = render_tiled_panel(texture_tiled(exr), debug = "color")
-  b = render_tiled_panel(texture_tiled(reference), debug = "color")
+  tiled = texture_tiled(
+    tif,
+    tile_size = 32,
+    encoding = "linear",
+    cache_dir = withr::local_tempdir()
+  )
+  reference = texture_tiled(image / 255, tile_size = 32)
+  a = render_tiled_panel(tiled, debug = "color")
+  b = render_tiled_panel(reference, debug = "color")
   expect_equal(as.numeric(a), as.numeric(b))
 })
 
@@ -248,12 +345,11 @@ test_that("interactive refinement replaces coarse samples before the sample limi
   skip_on_os("windows")
   withr::local_envvar(c(DISPLAY = ""))
   withr::local_options(list(cores = 2L))
-  path = withr::local_tempfile(fileext = ".exr")
-  build_texture_pyramid(outer(1:256, 1:256, "+") %% 2, path, 32)
+  tiles = texture_tiled(outer(1:256, 1:256, "+") %% 2, tile_size = 32)
   scene = xy_rect(
     xwidth = 2,
     ywidth = 2,
-    material = diffuse(texture_tiled(path))
+    material = diffuse(tiles)
   )
   draw = function(preview) {
     set.seed(9)

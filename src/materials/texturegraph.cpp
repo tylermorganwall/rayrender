@@ -311,6 +311,9 @@ public:
       return std::hypot((mapping.cosine*x - mapping.sine*y) * m.width,
                         (mapping.sine*x + mapping.cosine*y) * m.height);
     };
+    // Use the longer screen-axis footprint to limit aliasing at grazing
+    // angles. Each doubling in texel span advances one mip level, so a
+    // missing differential requests level zero before any cache bias.
     Float span = d.valid ? std::max(length(d.dudx,d.dvdx), length(d.dudy,d.dvdy)) : 1;
     point3f p = mapping.Map(h);
     auto rgb = cache->Sample(*image, p[0], p[1], std::log2(std::max(Float(1), span)), repeat);

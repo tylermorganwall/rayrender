@@ -2,6 +2,10 @@
 
 ## New features
 
+- `texture_tiled()` streams large images on CPU and Metal. Supply an image,
+  array or window function directly. Rayrender prepares the tiles automatically
+  and reuses them across views. Set `texture_cache_mb` in `render_scene()` or
+  `render_animation()` to control how much detail stays in memory.
 - `lens_ghosts(reconstruction = "wavelet")` reduces grain and broad
   blotches in reflections while preserving narrow streaks. It works in
   previews, stills and animations with existing lens profiles.

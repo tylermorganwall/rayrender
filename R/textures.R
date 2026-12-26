@@ -119,6 +119,8 @@
 #' masks or other numeric data. `type = "scalar"` averages the decoded RGB
 #' channels; to extract one channel from a packed image, load it as color and
 #' use `texture_channel()`.
+#' For images too large to keep in memory, [texture_tiled()] streams detail
+#' from disk using the same UV mapping. It clamps edges by default.
 #'
 #' ## texture_channel(): extract a mask or scalar control
 #'
@@ -841,7 +843,6 @@ texture_image = function(
   wrap = "repeat"
 ) {
   type = match.arg(type, c("color", "scalar"))
-  encoding = match.arg(encoding, c("auto", "linear", "srgb"))
   wrap = match.arg(wrap, c("repeat", "clamp"))
   if (
     !is.character(filename) ||
@@ -851,16 +852,7 @@ texture_image = function(
   ) {
     stop("`filename` must name an existing texture image.", call. = FALSE)
   }
-  if (encoding == "auto") {
-    encoding = if (
-      type == "scalar" ||
-        tolower(tools::file_ext(filename)) %in% c("exr", "hdr")
-    ) {
-      "linear"
-    } else {
-      "srgb"
-    }
-  }
+  encoding = texture_image_encoding(filename, type, encoding)
   texture_node(
     "image",
     type,
@@ -1045,6 +1037,27 @@ texture_scale = function(value, factor) {
     return(texture_constant(value$value * factor$value))
   }
   texture_node("scale", value$type, child = value, factor = factor)
+}
+
+#' @param input Image source for a composable texture.
+#' @param type Scalar or color output.
+#' @param encoding Requested input encoding.
+#' @return Resolved linear or sRGB encoding for image and tiled textures.
+#' @keywords internal
+#' @noRd
+texture_image_encoding = function(input, type, encoding) {
+  encoding = match.arg(encoding, c("auto", "linear", "srgb"))
+  if (encoding != "auto") {
+    return(encoding)
+  }
+  if (
+    type == "scalar" ||
+      !is.character(input) ||
+      tolower(tools::file_ext(input)) %in% c("exr", "hdr")
+  ) {
+    return("linear")
+  }
+  "srgb"
 }
 
 #' @param op Operation name.

@@ -748,6 +748,9 @@ public:
     // to the film. The session retains all outputs by original pixel ID.
     // A global mip change invalidates every ray, even a previous cache hit.
     while (cache->Refine(false)) {
+      // Offline refinement waits for reads. Pending here means the requested
+      // pages exceeded the budget and the next pass must collect a fresh
+      // set using the higher mip bias.
       if (cache->Pending()) {
         cache->stats.retraced_pixels += active.size();
         if (!RenderPass(input, active, lights, cancelled, pixels, report)) return false;
@@ -761,6 +764,9 @@ public:
         if (miss[pixel]) retry.push_back(pixel);
       if (retry.empty()) break;
       cache->stats.retraced_pixels += retry.size();
+      // Only the dispatch count changes. Keeping the full image dimensions
+      // lets each retraced path overwrite its original output slot while
+      // all successful first-pass pixels stay in place.
       WFParameters subset = input;
       subset.active = static_cast<uint32_t>(retry.size());
       return RenderPass(subset, retry, lights, cancelled, pixels, report);
